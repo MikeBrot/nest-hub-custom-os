@@ -2020,6 +2020,36 @@
                     android:textColor="@color/status_err" />
             </LinearLayout>
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRestoreSnapshotZip"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="♻ Snapshot (.zip) wiederherstellen"
+                    android:textColor="@color/accent_green"
+                    android:textSize="11sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnInfoSnapshotRestore"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="6dp"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="8dp"
+                    android:text="ⓘ"
+                    android:textColor="@color/accent_blue"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
             <ProgressBar
                 android:id="@+id/pbBackup"
                 style="?android:attr/progressBarStyleHorizontal"
@@ -2056,7 +2086,7 @@
                 android:orientation="vertical" />
         </LinearLayout>
 
-        <!-- VIEW 5: Skript-Speicher & Live-Ausführung -->
+        <!-- VIEW 5: Skript-Speicher, Makros & Automatische Zeitpläne (v1.8.0) -->
         <LinearLayout
             android:id="@+id/tabScripts"
             android:layout_width="match_parent"
@@ -2065,6 +2095,130 @@
             android:orientation="vertical"
             android:padding="@dimen/panel_padding"
             android:visibility="gone">
+
+            <!-- Automatische Zeitpläne (Scheduler v1.8.0) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:background="@color/surface_dark"
+                android:orientation="vertical"
+                android:padding="10dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="⏰ Automatische Zeitpläne (Scheduler)"
+                        android:textColor="@color/accent_green"
+                        android:textSize="@dimen/section_title_sp"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnInfoSchedules"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="8dp"
+                        android:text="ⓘ"
+                        android:textColor="@color/accent_blue"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etSchedName"
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/input_height"
+                        android:layout_weight="1.3"
+                        android:background="@color/panel_dark"
+                        android:hint="Name (z. B. Morgen-Radio)"
+                        android:inputType="text"
+                        android:paddingHorizontal="8dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="12sp" />
+
+                    <EditText
+                        android:id="@+id/etSchedTime"
+                        android:layout_width="76dp"
+                        android:layout_height="@dimen/input_height"
+                        android:layout_marginStart="6dp"
+                        android:background="@color/panel_dark"
+                        android:gravity="center"
+                        android:hint="07:30"
+                        android:inputType="time"
+                        android:text="07:30"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <Spinner
+                        android:id="@+id/spSchedDays"
+                        android:layout_width="96dp"
+                        android:layout_height="@dimen/input_height"
+                        android:layout_marginStart="6dp"
+                        android:background="@color/panel_dark"
+                        android:padding="4dp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <Spinner
+                        android:id="@+id/spSchedAction"
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/input_height"
+                        android:layout_weight="1"
+                        android:background="@color/panel_dark"
+                        android:padding="4dp" />
+
+                    <EditText
+                        android:id="@+id/etSchedTarget"
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/input_height"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1.2"
+                        android:background="@color/panel_dark"
+                        android:hint="Ziel (Preset-/Skript-/Geräte-ID, URL, Prompt)"
+                        android:inputType="text"
+                        android:paddingHorizontal="8dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSaveSchedule"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="10dp"
+                        android:text="+ Plan"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/llSchedulesList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
+            </LinearLayout>
 
             <TextView
                 android:layout_width="wrap_content"

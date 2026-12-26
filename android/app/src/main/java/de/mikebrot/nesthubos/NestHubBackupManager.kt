@@ -48,13 +48,19 @@ data class StoredBackupFile(
     val modifiedAt: String,
 )
 
+data class RestoreResult(
+    val success: Boolean,
+    val restoredItems: List<String>,
+    val detail: String,
+)
+
 /**
- * Real Wi-Fi backup service for Google Nest Hub (2nd Gen) & Custom OS:
+ * Real Wi-Fi backup & restore service for Google Nest Hub (2nd Gen) & Custom OS:
  * 1) WLAN Device & OS Snapshot (.zip): Reads real local Cast Eureka HTTP/HTTPS endpoints
- *    (eureka_info, ssdp/device-desc.xml, timezones, alarms, Cast V2 status) plus local
- *    Custom OS configs (dashboard_layout.json, scripts.json, debug.log) with SHA-256 manifest.
- * 2) Custom-OS Image Stream (.img / .tar.gz): Streams a raw OS backup image from a user-configured
- *    LAN HTTP/HTTPS endpoint on a Custom-OS-enabled device with real chunked progress & SHA-256.
+ *    (eureka_info, ssdp/device-desc.xml, timezones, alarms, Cast V2 status) plus all local
+ *    Custom OS configs (layout, presets, scripts, schedules, smart-home, AI, dual-launcher) with SHA-256 manifest.
+ * 2) Snapshot Restore (.zip): Restores saved Custom OS configuration files safely from a snapshot archive.
+ * 3) Custom-OS Image Stream (.img / .tar.gz): Streams a raw OS backup image from a LAN HTTP/HTTPS URL.
  */
 class NestHubBackupManager(
     private val defaultBackupDir: File,
@@ -97,6 +103,56 @@ class NestHubBackupManager(
     }
 
     /**
+     * Safely restores Custom OS JSON configuration files from a previously created `.zip` snapshot.
+     */
+    fun restoreFromZipSnapshot(zipFile: File): RestoreResult {
+        if (!zipFile.exists() || !zipFile.isFile) {
+            return RestoreResult(false, emptyList(), "Snapshot-Datei nicht gefunden: ${zipFile.name}")
+        }
+        val allowlist = mapOf(
+            "custom_os/dashboard_layout.json" to "dashboard_layout.json",
+            "custom_os/layout_presets.json" to "layout_presets.json",
+            "custom_os/scripts.json" to "scripts.json",
+            "custom_os/schedules.json" to "schedules.json",
+            "custom_os/smarthome_devices.json" to "smarthome_devices.json",
+            "custom_os/ai_config.json" to "ai_config.json",
+            "custom_os/dual_launcher.json" to "dual_launcher.json",
+        )
+        val restored = mutableListOf<String>()
+        logger.log("Starte Snapshot-Wiederherstellung aus ${zipFile.name}...", "CMD", "BACKUP")
+        return try {
+            appFilesDir.mkdirs()
+            java.util.zip.ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
+                while (true) {
+                    val entry = zis.nextEntry ?: break
+                    val targetName = allowlist[entry.name]
+                    if (targetName != null && !entry.isDirectory) {
+                        val targetFile = File(appFilesDir, targetName)
+                        val bytes = zis.readBytes()
+                        if (bytes.isNotEmpty()) {
+                            targetFile.writeBytes(bytes)
+                            restored.add(targetName)
+                            logger.log("Wiederhergestellt: $targetName (${bytes.size} Bytes)", "INFO", "BACKUP")
+                        }
+                    }
+                    zis.closeEntry()
+                }
+            }
+            if (restored.isEmpty()) {
+                RestoreResult(false, emptyList(), "Keine Custom-OS-Konfigurationen im ZIP gefunden (${zipFile.name}).")
+            } else {
+                val msg = "Snapshot wiederhergestellt (${restored.size} Dateien): ${restored.joinToString(", ")}"
+                logger.log(msg, "INFO", "BACKUP")
+                RestoreResult(true, restored, msg)
+            }
+        } catch (e: Exception) {
+            val msg = "Snapshot-Wiederherstellung fehlgeschlagen: ${e.message}"
+            logger.log(msg, "ERROR", "BACKUP")
+            RestoreResult(false, restored, msg)
+        }
+    }
+
+    /**
      * Mode 1: Real WLAN Nest Hub OS-Metadata & Custom-OS Configuration Snapshot (.zip).
      * Queries documented local Cast Eureka ports (default 8008 HTTP / 8443 HTTPS) plus local files.
      */
@@ -133,7 +189,12 @@ class NestHubBackupManager(
         )
         val localFiles = listOf(
             "custom_os/dashboard_layout.json" to File(appFilesDir, "dashboard_layout.json"),
+            "custom_os/layout_presets.json" to File(appFilesDir, "layout_presets.json"),
             "custom_os/scripts.json" to File(appFilesDir, "scripts.json"),
+            "custom_os/schedules.json" to File(appFilesDir, "schedules.json"),
+            "custom_os/smarthome_devices.json" to File(appFilesDir, "smarthome_devices.json"),
+            "custom_os/ai_config.json" to File(appFilesDir, "ai_config.json"),
+            "custom_os/dual_launcher.json" to File(appFilesDir, "dual_launcher.json"),
             "custom_os/debug.log" to File(appFilesDir, "debug.log"),
         )
         val totalSteps = endpoints.size + localFiles.size + 2
@@ -197,7 +258,7 @@ class NestHubBackupManager(
                 // Final step: Manifest with full integrity metadata
                 checkCancelled()
                 val manifest = JSONObject()
-                    .put("format", "nest-hub-custom-os-wlan-snapshot-v1")
+                    .put("format", "nest-hub-custom-os-wlan-snapshot-v2")
                     .put("createdAt", humanFmt.format(Date()))
                     .put("sourceHost", cleanHost)
                     .put("eurekaPort", eurekaPort)
@@ -206,7 +267,7 @@ class NestHubBackupManager(
                     .put("sha256ByEntry", entryHashes)
                     .put(
                         "note",
-                        "Stock Nest Hub (2. Gen.) erlaubt über WLAN nur Cast/Eureka-Systemdaten; für vollständige Raw-OS-Images den Custom-OS Image-Stream-Modus nutzen.",
+                        "Stock Nest Hub (2. Gen.) erlaubt über WLAN nur Cast/Eureka-Systemdaten; Custom-OS-Konfigurationen können direkt aus diesem ZIP wiederhergestellt werden.",
                     )
                     .toString(2)
                     .toByteArray(Charsets.UTF_8)

@@ -32,6 +32,7 @@ class DashHubHttpServer(
     private val presetManager: LayoutPresetManager? = null,
     private val appDrawerManager: LocalAppDrawerManager? = null,
     private val localMediaFileProvider: ((String) -> java.io.File?)? = null,
+    private val scheduleManager: ScheduleManager? = null,
 ) {
     private val running = AtomicBoolean(false)
     @Volatile private var serverSocket: ServerSocket? = null
@@ -203,14 +204,53 @@ class DashHubHttpServer(
         if (method == "GET" && path == "/health") {
             val payload = JSONObject()
                 .put("status", "ok")
-                .put("version", "1.7.0")
+                .put("version", "1.8.0")
                 .put("timestamp", System.currentTimeMillis() / 1000.0)
                 .put("layoutRevision", layoutStore?.getLayout()?.revision ?: 1L)
                 .put("mediaRevision", mediaController?.getState()?.revision ?: 1L)
                 .put("aiRevision", aiManager?.getLiveState()?.revision ?: 1L)
                 .put("launcherMode", dualLauncherManager?.getState()?.activeMode ?: DualLauncherState.MODE_CUSTOM_OS)
+                .put("activeSchedules", scheduleManager?.listSchedules()?.count { it.enabled } ?: 0)
                 .toString()
             return Triple("200 OK", "application/json; charset=utf-8", payload.toByteArray(Charsets.UTF_8))
+        }
+
+        // ---- Automation Schedules API (v1.8.0) ------------------------------
+        if (method == "GET" && path == "/api/schedules") {
+            val arr = scheduleManager?.toJsonArray() ?: JSONArray()
+            return Triple("200 OK", "application/json; charset=utf-8", arr.toString().toByteArray(Charsets.UTF_8))
+        }
+
+        if (method == "POST" && path == "/api/schedules") {
+            val mgr = scheduleManager
+                ?: return jsonError("501 Not Implemented", "ScheduleManager nicht aktiviert.")
+            return try {
+                val req = JSONObject(bodyText)
+                val saved = mgr.saveSchedule(AutomationSchedule.fromJson(req))
+                Triple("200 OK", "application/json; charset=utf-8", saved.toJson().toString().toByteArray(Charsets.UTF_8))
+            } catch (e: Exception) {
+                jsonError("400 Bad Request", e.message ?: "Zeitplan ungültig.")
+            }
+        }
+
+        if (method == "POST" && path.startsWith("/api/schedules/") && path.endsWith("/run")) {
+            val mgr = scheduleManager
+                ?: return jsonError("501 Not Implemented", "ScheduleManager nicht aktiviert.")
+            val schedId = path.removePrefix("/api/schedules/").removeSuffix("/run").trim('/')
+            return try {
+                val updated = mgr.executeNow(schedId)
+                Triple("200 OK", "application/json; charset=utf-8", updated.toJson().toString().toByteArray(Charsets.UTF_8))
+            } catch (e: Exception) {
+                jsonError("404 Not Found", e.message ?: "Zeitplan nicht gefunden.")
+            }
+        }
+
+        if (method == "DELETE" && path.startsWith("/api/schedules/")) {
+            val mgr = scheduleManager
+                ?: return jsonError("501 Not Implemented", "ScheduleManager nicht aktiviert.")
+            val schedId = path.removePrefix("/api/schedules/").trim('/')
+            val deleted = mgr.deleteSchedule(schedId)
+            return Triple("200 OK", "application/json; charset=utf-8", JSONObject().put("deleted", deleted).toString().toByteArray(Charsets.UTF_8))
         }
 
         // ---- Dual-Launcher Mode & System Switcher API (v1.7.0) --------------
@@ -564,10 +604,10 @@ class DashHubHttpServer(
                 val wSub = escapeHtml(w.subtitle)
                 val wScript = escapeJsSingle(w.scriptId)
                 val icon = escapeHtml(w.resolvedIcon())
-                val actionHtml = if (w.type == "action_button") {
-                    """<button class="action-btn" style="background:$color" onclick="runScript('$wScript', this)">▶ ${wSub.ifEmpty { "Skript ausführen" }}</button>"""
-                } else {
-                    """<div class="sub">$wSub</div>"""
+                val actionHtml = when (w.type) {
+                    "action_button" -> """<button class="action-btn" style="background:$color" onclick="runScript('$wScript', this)">▶ ${wSub.ifEmpty { "Skript ausführen" }}</button>"""
+                    "app_shortcut" -> """<button class="action-btn" style="background:$color" onclick="launchPinnedApp('${escapeJsSingle(w.targetId)}', this)">📲 ${wSub.ifEmpty { "App öffnen" }}</button>"""
+                    else -> """<div class="sub">$wSub</div>"""
                 }
                 """<section class="card shape-${w.shape} border-${w.borderStyle}" data-page="${w.page}" style="--span:$span; --rspan:$rspan; --accent:$color; opacity:${w.opacity}"><div class="label">$icon $wTitle</div>$actionHtml</section>"""
             }
@@ -1084,6 +1124,10 @@ function buildWidgetInnerHtml(w, idx, color, shape){
       return hdr +
         '<button class="action-btn" style="background:' + color + '" onclick="runScript(\'' + esc(w.scriptId) + '\', this)">▶ ' + (sub || 'Skript ausführen') + '</button>' +
         '<div class="sub" id="st-' + esc(w.scriptId) + '">Bereit</div>';
+    case 'app_shortcut':
+      return hdr +
+        '<button class="action-btn" style="background:' + color + '" onclick="launchPinnedApp(\'' + esc(w.targetId) + '\', this)">📲 ' + (sub || 'App öffnen') + '</button>' +
+        '<div class="sub">' + esc(w.targetId || 'Android App') + '</div>';
     default:
       return hdr + '<div class="note-text" style="color:' + color + '">' + (sub || 'Notiz') + '</div>';
   }
@@ -1637,6 +1681,24 @@ async function switchDualLauncher(mode){
   }catch(e){
     if(st) st.textContent = 'Wechsel-Fehler: ' + e;
   }
+}
+
+async function launchPinnedApp(pkg, btn){
+  if(!pkg) return;
+  const orig = btn ? btn.textContent : '';
+  if(btn) btn.textContent = '⏳ Starte...';
+  try{
+    const r = await fetch('/api/apps/launch', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({packageName: pkg})
+    });
+    const j = await r.json();
+    if(btn) btn.textContent = j.launched ? '✓ Gestartet' : '✕ Fehler';
+  }catch(e){
+    if(btn) btn.textContent = '✕ Fehler';
+  }
+  setTimeout(()=>{ if(btn) btn.textContent = orig; }, 1400);
 }
 
 updateOrientBadge();

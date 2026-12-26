@@ -18,7 +18,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:text="v1.7.0 · Dual-Launcher · Apps · Presets · IoT"
+        android:text="v1.8.0 · Dual-Launcher · Zeitpläne · Snapshots"
         android:textColor="@color/accent_blue"
         android:textSize="12sp" />
 </LinearLayout>

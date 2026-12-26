@@ -41,6 +41,7 @@ data class DashboardWidget(
             "iot_device" -> "🏠"
             "ai_avatar" -> "🤖"
             "universal_button" -> "🎛️"
+            "app_shortcut" -> "📲"
             else -> "▣"
         }
     }
@@ -80,6 +81,7 @@ data class DashboardWidget(
             "iot_device",
             "ai_avatar",
             "universal_button",
+            "app_shortcut",
         )
 
         val VALID_SHAPES = listOf("rounded", "rect", "pill", "circle_icon")

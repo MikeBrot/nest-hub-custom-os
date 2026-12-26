@@ -267,8 +267,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val pickRestoreZipLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val cached = copyUriToCacheFile(uri, "snapshot_restore.zip")
+            if (cached != null) {
+                restoreFromSnapshotFile(cached)
+            } else {
+                toast("Konnte Snapshot-ZIP nicht lesen.")
+            }
+        }
+    }
+
     private val dualLauncherListener: (DualLauncherState) -> Unit = { st ->
         runOnUiThread { syncDualLauncherUi(st) }
+    }
+
+    private val schedulesListener: (List<AutomationSchedule>) -> Unit = { items ->
+        runOnUiThread { renderSchedulesList(items) }
     }
 
     private val accentColors = listOf(
@@ -337,6 +354,7 @@ class MainActivity : AppCompatActivity() {
 
         setupListeners()
         setupV17DualLauncherAndExtras()
+        setupV18SchedulesAndRestore()
         runCatching { startService(Intent(this, DualLauncherService::class.java)) }
         svLandscapeNavRail?.visibility = if (landscapeRailVisible) View.VISIBLE else View.GONE
 
@@ -2700,9 +2718,193 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 setPadding(0, (4 * density).toInt(), 0, 0)
             }
+            val btnPin = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = "📌 Pin"
+                textSize = 9.5f
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
+                insetTop = 0
+                insetBottom = 0
+                setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    (26 * density).toInt(),
+                ).apply { topMargin = (4 * density).toInt() }
+                setOnClickListener {
+                    val activePage = appState.layoutStore.getLayout().activePage
+                    appState.layoutStore.addWidget(
+                        DashboardWidget(
+                            id = "w-app-${UUID.randomUUID().toString().take(8)}",
+                            type = "app_shortcut",
+                            title = item.label,
+                            subtitle = "App öffnen",
+                            accentColor = "#58A6FF",
+                            colSpan = 1,
+                            rowSpan = 1,
+                            page = activePage,
+                            shape = "circle_icon",
+                            borderStyle = "glass",
+                            icon = "📲",
+                            targetId = item.packageName,
+                        ),
+                    )
+                    toast("📌 '${item.label}' auf Launcher-Seite ${activePage + 1} angepinnt!")
+                }
+            }
             tile.addView(iv)
             tile.addView(tvName)
+            tile.addView(btnPin)
             grid.addView(tile)
+        }
+    }
+
+    private fun setupV18SchedulesAndRestore() {
+        // Snapshot Restore (.zip) via Native File Picker
+        findViewById<MaterialButton>(R.id.btnRestoreSnapshotZip).setOnClickListener {
+            runCatching { pickRestoreZipLauncher.launch(arrayOf("application/zip", "*/*")) }
+                .onFailure { toast("Dateiauswahl nicht verfügbar: ${it.message}") }
+        }
+        findViewById<MaterialButton>(R.id.btnInfoSnapshotRestore).setOnClickListener {
+            showContextualHelpTip("snapshot_restore")
+        }
+        findViewById<MaterialButton>(R.id.btnInfoSchedules).setOnClickListener {
+            showContextualHelpTip("schedules")
+        }
+
+        // Automation Schedules (Scheduler)
+        val spDays = findViewById<Spinner>(R.id.spSchedDays)
+        val dayLabels = listOf("Täglich", "Mo–Fr", "Sa–So")
+        val dayValues = listOf("1,2,3,4,5,6,7", "1,2,3,4,5", "6,7")
+        spDays.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, dayLabels)
+
+        val spAction = findViewById<Spinner>(R.id.spSchedAction)
+        val actionLabels = listOf(
+            "Preset laden",
+            "Dual-Launcher wechseln",
+            "Skript / Makro starten",
+            "Smart-Home Aktion",
+            "Webradio / Media starten",
+            "Media stoppen",
+            "Lokale KI fragen",
+            "OS-Snapshot erstellen",
+        )
+        val actionValues = AutomationSchedule.VALID_ACTIONS
+        spAction.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, actionLabels)
+
+        findViewById<MaterialButton>(R.id.btnSaveSchedule).setOnClickListener {
+            val etName = findViewById<EditText>(R.id.etSchedName)
+            val etTime = findViewById<EditText>(R.id.etSchedTime)
+            val etTarget = findViewById<EditText>(R.id.etSchedTarget)
+            val name = etName.text.toString().trim().ifEmpty { "Zeitplan ${etTime.text}" }
+            val time = AutomationSchedule.normalizeTime(etTime.text.toString())
+            val days = AutomationSchedule.parseDays(dayValues.getOrElse(spDays.selectedItemPosition) { "1,2,3,4,5,6,7" })
+            val action = actionValues.getOrElse(spAction.selectedItemPosition) { "switch_preset" }
+            val target = etTarget.text.toString().trim()
+            val saved = appState.scheduleManager.saveSchedule(
+                AutomationSchedule(
+                    id = "",
+                    name = name,
+                    timeHHmm = time,
+                    daysOfWeek = days,
+                    actionType = action,
+                    actionTarget = target,
+                    enabled = true,
+                ),
+            )
+            etName.setText("")
+            etTarget.setText("")
+            toast("Zeitplan '${saved.name}' (${saved.timeHHmm}) gespeichert.")
+        }
+
+        appState.scheduleManager.addListener(schedulesListener)
+        renderSchedulesList(appState.scheduleManager.listSchedules())
+    }
+
+    private fun renderSchedulesList(items: List<AutomationSchedule>) {
+        val list = findViewById<LinearLayout>(R.id.llSchedulesList)
+        list.removeAllViews()
+        val density = resources.displayMetrics.density
+        val pad = (8 * density).toInt()
+        if (items.isEmpty()) {
+            list.addView(
+                TextView(this).apply {
+                    text = "Noch keine Zeitpläne angelegt."
+                    setTextColor(getColor(R.color.text_muted))
+                    textSize = 11.5f
+                },
+            )
+            return
+        }
+        items.forEach { sched ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(getColor(R.color.panel_dark))
+                setPadding(pad, pad, pad, pad)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = (5 * density).toInt() }
+            }
+            val cb = CheckBox(this).apply {
+                isChecked = sched.enabled
+                setOnCheckedChangeListener { _, checked ->
+                    appState.scheduleManager.toggleSchedule(sched.id, checked)
+                }
+            }
+            val info = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                text = "${sched.timeHHmm} (${sched.daysLabel()}) · ${sched.name}\n${sched.actionType} ${sched.actionTarget} · ${sched.lastResult}"
+                setTextColor(getColor(R.color.text_primary))
+                textSize = 11f
+            }
+            val btnRun = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = "▶"
+                textSize = 11f
+                minWidth = 0
+                minimumWidth = 0
+                setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
+                setOnClickListener {
+                    appState.bgExecutor.execute {
+                        val updated = appState.scheduleManager.executeNow(sched.id)
+                        runOnUiThread { toast("${updated.name}: ${updated.lastResult}") }
+                    }
+                }
+            }
+            val btnDel = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = "✕"
+                textSize = 11f
+                setTextColor(getColor(R.color.accent_red))
+                minWidth = 0
+                minimumWidth = 0
+                setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
+                setOnClickListener { appState.scheduleManager.deleteSchedule(sched.id) }
+            }
+            row.addView(cb)
+            row.addView(info)
+            row.addView(btnRun)
+            row.addView(btnDel)
+            list.addView(row)
+        }
+    }
+
+    private fun restoreFromSnapshotFile(zipFile: File) {
+        appState.bgExecutor.execute {
+            val res = appState.backupManager.restoreFromZipSnapshot(zipFile)
+            if (res.success) {
+                appState.reloadLayoutAfterRestore()
+            }
+            runOnUiThread {
+                toast(res.detail)
+                if (res.success) {
+                    previewLoaded = false
+                    refreshPresetSpinner()
+                    refreshEditorIotSpinner()
+                    renderEditorWidgetList(appState.layoutStore.getLayout())
+                }
+            }
         }
     }
 
@@ -2809,6 +3011,7 @@ class MainActivity : AppCompatActivity() {
         appState.scriptManager.removeListener(scriptsListener)
         appState.smartHomeManager.removeListener(iotListener)
         appState.dualLauncherManager.removeListener(dualLauncherListener)
+        appState.scheduleManager.removeListener(schedulesListener)
         appState.uiCallbacks = null
 
         if (!isChangingConfigurations && isFinishing) {

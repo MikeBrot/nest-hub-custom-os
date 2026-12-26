@@ -221,6 +221,69 @@ class NestHubAppState private constructor(appContext: Context) {
         runtimeBridge = runtimeBridge,
     )
 
+    val scheduleManager: ScheduleManager = ScheduleManager(
+        schedulesFile = File(context.filesDir, "schedules.json"),
+        logger = logStore,
+        actionExecutor = { sched -> executeScheduleAction(sched) },
+    ).also { it.start() }
+
+    private fun executeScheduleAction(sched: AutomationSchedule): String {
+        return when (sched.actionType) {
+            "switch_preset" -> {
+                val targetId = sched.actionTarget.ifBlank { presetManager.listPresets().firstOrNull()?.id.orEmpty() }
+                val cfg = presetManager.loadPreset(targetId)
+                "Preset geladen (${cfg.widgets.size} Kacheln)"
+            }
+            "switch_launcher" -> {
+                val mode = if (sched.actionTarget.contains("orig", ignoreCase = true)) {
+                    DualLauncherState.MODE_ORIGINAL
+                } else {
+                    DualLauncherState.MODE_CUSTOM_OS
+                }
+                val st = dualLauncherManager.switchMode(mode, "Zeitplan: ${sched.name}")
+                "Launcher -> ${st.activeMode}"
+            }
+            "run_script" -> {
+                val res = scriptManager.executeById(sched.actionTarget, sourceEvent = "schedule:${sched.id}")
+                "Skript ${res.scriptName} (RC=${res.exitCode})"
+            }
+            "iot_action" -> {
+                val parts = sched.actionTarget.trim().split(Regex("\\s+"))
+                val devId = parts.getOrNull(0).orEmpty()
+                val act = parts.getOrNull(1) ?: "toggle"
+                val dev = smartHomeManager.executeAction(devId, act)
+                "IoT ${dev.name}: ${dev.lastStatusText}"
+            }
+            "media_play" -> {
+                val url = sched.actionTarget.ifBlank { MediaStreamController.BUILTIN_PRESETS.first().url }
+                val st = mediaController.playStream(url, openMiniPlayer = true)
+                "Stream aktiv: ${st.title}"
+            }
+            "media_stop" -> {
+                mediaController.stopStream(closeMini = true)
+                "Media gestoppt"
+            }
+            "ai_prompt" -> {
+                val prompt = sched.actionTarget.ifBlank { "Kurzes System- und Tages-Briefing." }
+                val st = aiManager.sendPrompt(prompt)
+                "KI: ${st.lastAssistantReply.take(70)}"
+            }
+            "create_snapshot" -> {
+                val host = sched.actionTarget.ifBlank { castClient.getStatusSnapshot().host }.ifBlank { "127.0.0.1" }
+                val res = backupManager.createWifiDeviceSnapshot(host = host)
+                if (res.success) "Snapshot: ${res.fileName}" else res.detail
+            }
+            else -> "Unbekannte Aktion: ${sched.actionType}"
+        }
+    }
+
+    fun reloadLayoutAfterRestore() {
+        val layoutFile = File(context.filesDir, "dashboard_layout.json")
+        if (layoutFile.exists()) {
+            runCatching { layoutStore.replaceFromJson(layoutFile.readText(Charsets.UTF_8)) }
+        }
+    }
+
     val dashHubServer: DashHubHttpServer = DashHubHttpServer(
         logger = logStore,
         statsProvider = { buildAndroidStats() },
@@ -233,6 +296,7 @@ class NestHubAppState private constructor(appContext: Context) {
         presetManager = presetManager,
         appDrawerManager = appDrawerManager,
         localMediaFileProvider = { token -> resolvePickedLocalFile(token) },
+        scheduleManager = scheduleManager,
     )
 
     private fun buildAndroidStats(): JSONObject {

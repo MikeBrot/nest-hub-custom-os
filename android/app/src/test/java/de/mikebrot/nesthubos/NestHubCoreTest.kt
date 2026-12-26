@@ -1084,6 +1084,114 @@ class NestHubCoreTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun testV18AppPinSnapshotRestoreAndSchedulesApi() {
+        val dir = createTempDirectory("nesthub-v18-test").toFile()
+        val backupDir = File(dir, "backups")
+        val logger = DebugLogStore(File(dir, "debug.log"))
+        val layoutFile = File(dir, "dashboard_layout.json")
+        val layoutStore = DashboardLayoutStore(layoutFile, logger)
+
+        // 1) Pin an installed Android app directly onto the Launcher dashboard (`app_shortcut`)
+        layoutStore.addWidget(
+            DashboardWidget(
+                id = "w-app-spotify",
+                type = "app_shortcut",
+                title = "Spotify",
+                subtitle = "App öffnen",
+                targetId = "com.spotify.music",
+                shape = "circle_icon",
+                borderStyle = "glass",
+            ),
+        )
+        val html = DashHubHttpServer.renderDashboardHtml("v1.8 Hub", "", layoutStore.getLayout())
+        assertTrue(html.contains("launchPinnedApp('com.spotify.music'"))
+
+        // 2) Create a .zip snapshot, mutate local layout, then restore from .zip snapshot
+        File(dir, "scripts.json").writeText("""[{"id":"s1","name":"KeepMe"}]""", Charsets.UTF_8)
+        File(dir, "schedules.json").writeText("""[]""", Charsets.UTF_8)
+        val backupMgr = NestHubBackupManager(
+            defaultBackupDir = backupDir,
+            appFilesDir = dir,
+            logger = logger,
+        )
+        val snap = backupMgr.createWifiDeviceSnapshot(host = "127.0.0.1", eurekaPort = 1, httpsFallbackPort = 0)
+        assertTrue(snap.success)
+        assertTrue(snap.collectedItems.contains("custom_os/dashboard_layout.json"))
+
+        // Mutate layout on disk, then restore from snapshot ZIP
+        layoutStore.removeWidget("w-app-spotify")
+        assertFalse(layoutStore.getLayout().widgets.any { it.id == "w-app-spotify" })
+
+        val restoreRes = backupMgr.restoreFromZipSnapshot(File(snap.filePath))
+        assertTrue(restoreRes.success)
+        assertTrue(restoreRes.restoredItems.contains("dashboard_layout.json"))
+        val restoredStore = DashboardLayoutStore(layoutFile, logger)
+        assertTrue(restoredStore.getLayout().widgets.any { it.id == "w-app-spotify" && it.targetId == "com.spotify.music" })
+
+        // 3) Automation Schedules: save, evaluate at matching minute (once-per-minute guard), & REST API
+        val executedIds = mutableListOf<String>()
+        val schedMgr = ScheduleManager(
+            schedulesFile = File(dir, "schedules.json"),
+            logger = logger,
+            actionExecutor = { s ->
+                executedIds.add("${s.id}:${s.actionType}:${s.actionTarget}")
+                "OK:${s.actionType}"
+            },
+        )
+        val morning = schedMgr.saveSchedule(
+            AutomationSchedule(
+                id = "sched-test-0730",
+                name = "Morgen-Test",
+                timeHHmm = "07:30",
+                daysOfWeek = setOf(1, 2, 3, 4, 5, 6, 7),
+                actionType = "switch_preset",
+                actionTarget = "preset-media-cinema",
+                enabled = true,
+            ),
+        )
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 7)
+            set(java.util.Calendar.MINUTE, 30)
+        }
+        val firstRun = schedMgr.evaluateNow(cal)
+        assertEquals(1, firstRun.size)
+        assertEquals("sched-test-0730", firstRun[0].id)
+        // Duplicate evaluation in the same minute must not re-fire
+        assertEquals(0, schedMgr.evaluateNow(cal).size)
+
+        val server = DashHubHttpServer(
+            logger = logger,
+            layoutStore = restoredStore,
+            scheduleManager = schedMgr,
+        )
+        server.start(0)
+        try {
+            val base = "http://127.0.0.1:${server.boundPort}"
+            val listArr = JSONArray(URL("$base/api/schedules").readText())
+            assertTrue(listArr.length() >= 1)
+
+            val runConn = (URL("$base/api/schedules/${morning.id}/run").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+            }
+            runConn.outputStream.use { it.write(ByteArray(0)) }
+            assertEquals(200, runConn.responseCode)
+            val runJson = JSONObject(runConn.inputStream.bufferedReader().readText())
+            assertEquals("OK:switch_preset", runJson.getString("lastResult"))
+            assertTrue(executedIds.size == 2)
+
+            // Verify v1.8 contextual tips exist
+            assertTrue(HelpGuideCatalog.getTip("schedules").codeSnippet.contains("/api/schedules"))
+            assertTrue(HelpGuideCatalog.getTip("snapshot_restore").codeSnippet.contains("dashboard_layout.json"))
+        } finally {
+            server.stop()
+            schedMgr.stop()
+            dir.deleteRecursively()
+        }
+    }
 }
+
 
 

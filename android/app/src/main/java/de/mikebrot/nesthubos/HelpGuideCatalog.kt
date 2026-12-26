@@ -243,6 +243,27 @@ IOT_ACTION dev-tuya on
 MEDIA_PLAY https://ice2.somafm.com/groovesalad-128-mp3
 AI_ASK Kurze Zusammenfassung für den Abend""",
         ),
+        ContextualHelpTip(
+            key = "schedules",
+            title = "Automatische Zeitpläne (Scheduler)",
+            tooltip = "Führt Presets, Dual-Launcher-Wechsel, Skripte, Smart-Home, Radio, KI oder OS-Snapshots zeitgesteuert aus.",
+            details = "Der ScheduleManager läuft im Hintergrund, speichert alle Zeitpläne in schedules.json und kann jederzeit per Button ('▶ Test') oder REST-API ausgelöst werden.",
+            codeSnippet = """# Zeitpläne per DashHub API abfragen & testen:
+curl http://<LAN-IP>:8765/api/schedules
+curl -X POST http://<LAN-IP>:8765/api/schedules/sched-morning-hub/run""",
+        ),
+        ContextualHelpTip(
+            key = "snapshot_restore",
+            title = "Snapshot-Wiederherstellung (.zip)",
+            tooltip = "Stellt Layouts, Presets, Skripte, Zeitpläne, Smart-Home, KI & Dual-Launcher aus einem Backup-ZIP wieder her.",
+            details = "Wähle ein zuvor erstelltes nesthub_wlan_os_snapshot_*.zip per File-Picker oder direkt in der Backup-Liste. Das Dashboard lädt die wiederhergestellte Konfiguration sofort live neu.",
+            codeSnippet = """# Gesicherte Dateien im Snapshot-ZIP:
+custom_os/dashboard_layout.json
+custom_os/layout_presets.json
+custom_os/scripts.json
+custom_os/schedules.json
+custom_os/smarthome_devices.json""",
+        ),
     ).associateBy { it.key }
 
     fun getTip(key: String): ContextualHelpTip =
