@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="root_padding">14dp</dimen>
+    <dimen name="panel_padding">14dp</dimen>
+    <dimen name="section_gap">10dp</dimen>
+    <dimen name="input_height">48dp</dimen>
+    <dimen name="header_title_sp">20sp</dimen>
+    <dimen name="section_title_sp">14sp</dimen>
+    <dimen name="log_text_sp">12sp</dimen>
+</resources>

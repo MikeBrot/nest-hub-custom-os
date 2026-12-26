@@ -55,7 +55,13 @@ data class DashboardWidget(
 }
 
 data class DashboardLayoutConfig(
-    val columns: Int = 3,
+    val columns: Int = 3, // Legacy alias mirroring landscapeColumns
+    val portraitColumns: Int = 2,
+    val landscapeColumns: Int = 3,
+    val orientationMode: String = "auto", // "auto" | "portrait" | "landscape"
+    val densityMode: String = "auto", // "auto" | "compact" | "comfortable"
+    val lastOrientation: String = "landscape", // "portrait" | "landscape"
+    val lastActiveTab: Int = 0,
     val refreshSeconds: Int = 15,
     val revision: Long = 1L,
     val widgets: List<DashboardWidget> = defaultWidgets(),
@@ -63,21 +69,32 @@ data class DashboardLayoutConfig(
     fun toJson(): JSONObject {
         val arr = JSONArray()
         widgets.forEach { arr.put(it.toJson()) }
+        val landCols = landscapeColumns.coerceIn(2, 4)
+        val portCols = portraitColumns.coerceIn(1, 3)
         return JSONObject()
-            .put("columns", columns.coerceIn(1, 4))
+            .put("columns", landCols)
+            .put("portraitColumns", portCols)
+            .put("landscapeColumns", landCols)
+            .put("orientationMode", orientationMode)
+            .put("densityMode", densityMode)
+            .put("lastOrientation", lastOrientation)
+            .put("lastActiveTab", lastActiveTab.coerceIn(0, 4))
             .put("refreshSeconds", refreshSeconds.coerceIn(5, 300))
             .put("revision", revision)
             .put("widgets", arr)
     }
 
     companion object {
+        val VALID_ORIENTATION_MODES = listOf("auto", "portrait", "landscape")
+        val VALID_DENSITY_MODES = listOf("auto", "compact", "comfortable")
+
         fun defaultWidgets(): List<DashboardWidget> = listOf(
             DashboardWidget("w-clock", "clock", "UHRZEIT & DATUM", "", "#58A6FF", 1),
             DashboardWidget("w-host", "host_info", "HOST-GERÄT", "", "#58A6FF", 1),
             DashboardWidget("w-net", "network", "NETZWERK (LAN)", "DashHub Android Server", "#3FB950", 1),
             DashboardWidget("w-mem", "memory", "SPEICHER (APP JVM)", "Live /api/stats", "#58A6FF", 1),
             DashboardWidget("w-bat", "battery", "AKKU / STATUS", "Android Host", "#D29922", 1),
-            DashboardWidget("w-mode", "status", "MODUS", "DashHub / Cast V2 (1024×600)", "#A371F7", 1),
+            DashboardWidget("w-mode", "status", "MODUS", "DashHub / Cast V2 (Responsive)", "#A371F7", 1),
         )
 
         fun fromJson(obj: JSONObject): DashboardLayoutConfig {
@@ -89,8 +106,24 @@ data class DashboardLayoutConfig(
                     parsed.add(DashboardWidget.fromJson(item))
                 }
             }
+            val legacyCols = obj.optInt("columns", 3).coerceIn(2, 4)
+            val landCols = obj.optInt("landscapeColumns", legacyCols).coerceIn(2, 4)
+            val portCols = obj.optInt("portraitColumns", 2).coerceIn(1, 3)
+            val orientMode = obj.optString("orientationMode", "auto")
+                .takeIf { it in VALID_ORIENTATION_MODES } ?: "auto"
+            val density = obj.optString("densityMode", "auto")
+                .takeIf { it in VALID_DENSITY_MODES } ?: "auto"
+            val lastOrient = obj.optString("lastOrientation", "landscape")
+                .takeIf { it == "portrait" || it == "landscape" } ?: "landscape"
+
             return DashboardLayoutConfig(
-                columns = obj.optInt("columns", 3).coerceIn(1, 4),
+                columns = landCols,
+                portraitColumns = portCols,
+                landscapeColumns = landCols,
+                orientationMode = orientMode,
+                densityMode = density,
+                lastOrientation = lastOrient,
+                lastActiveTab = obj.optInt("lastActiveTab", 0).coerceIn(0, 4),
                 refreshSeconds = obj.optInt("refreshSeconds", 15).coerceIn(5, 300),
                 revision = obj.optLong("revision", 1L),
                 widgets = if (parsed.isEmpty()) defaultWidgets() else parsed,
@@ -100,7 +133,8 @@ data class DashboardLayoutConfig(
 }
 
 /**
- * Thread-safe persistent JSON store for dashboard tiles/widgets (`dashboard_layout.json`).
+ * Thread-safe persistent JSON store for responsive Portrait/Landscape dashboard layouts
+ * (`dashboard_layout.json`).
  */
 class DashboardLayoutStore(
     private val file: File,
@@ -126,10 +160,44 @@ class DashboardLayoutStore(
         }
     }
 
-    fun setColumns(columns: Int): DashboardLayoutConfig {
-        val clamped = columns.coerceIn(1, 4)
-        return updateAndPersist("Spaltenanzahl auf $clamped gesetzt") { cfg ->
-            cfg.copy(columns = clamped)
+    fun setColumns(columns: Int): DashboardLayoutConfig = setLandscapeColumns(columns)
+
+    fun setPortraitColumns(columns: Int): DashboardLayoutConfig {
+        val clamped = columns.coerceIn(1, 3)
+        return updateAndPersist("Hochformat-Spalten auf $clamped gesetzt") { cfg ->
+            cfg.copy(portraitColumns = clamped)
+        }
+    }
+
+    fun setLandscapeColumns(columns: Int): DashboardLayoutConfig {
+        val clamped = columns.coerceIn(2, 4)
+        return updateAndPersist("Querformat-Spalten auf $clamped gesetzt") { cfg ->
+            cfg.copy(columns = clamped, landscapeColumns = clamped)
+        }
+    }
+
+    fun setOrientationMode(mode: String): DashboardLayoutConfig {
+        val valid = mode.takeIf { it in DashboardLayoutConfig.VALID_ORIENTATION_MODES } ?: "auto"
+        return updateAndPersist("Ausrichtungs-Modus auf '$valid' gesetzt") { cfg ->
+            cfg.copy(orientationMode = valid)
+        }
+    }
+
+    fun setDensityMode(density: String): DashboardLayoutConfig {
+        val valid = density.takeIf { it in DashboardLayoutConfig.VALID_DENSITY_MODES } ?: "auto"
+        return updateAndPersist("UI-Dichte auf '$valid' gesetzt") { cfg ->
+            cfg.copy(densityMode = valid)
+        }
+    }
+
+    fun saveUiViewState(orientation: String, activeTab: Int) {
+        val cleanOrient = if (orientation == "portrait") "portrait" else "landscape"
+        val cleanTab = activeTab.coerceIn(0, 4)
+        synchronized(lock) {
+            if (current.lastOrientation == cleanOrient && current.lastActiveTab == cleanTab) return
+            val updated = current.copy(lastOrientation = cleanOrient, lastActiveTab = cleanTab)
+            saveToDiskLocked(updated)
+            current = updated
         }
     }
 
@@ -181,6 +249,12 @@ class DashboardLayoutStore(
         return updateAndPersist("Layout auf Standard zurückgesetzt") {
             DashboardLayoutConfig(
                 columns = 3,
+                portraitColumns = 2,
+                landscapeColumns = 3,
+                orientationMode = "auto",
+                densityMode = "auto",
+                lastOrientation = current.lastOrientation,
+                lastActiveTab = current.lastActiveTab,
                 refreshSeconds = 15,
                 revision = current.revision + 1L,
                 widgets = DashboardLayoutConfig.defaultWidgets(),

@@ -295,7 +295,10 @@ class DashHubHttpServer(
         ): String {
             val safeTitle = escapeHtml(title.ifBlank { "Nest Hub DashHub" })
             val safeIframe = escapeHtml(iframeUrl.trim())
-            val cols = layout.columns.coerceIn(1, 4)
+            val portCols = layout.portraitColumns.coerceIn(1, 3)
+            val landCols = layout.landscapeColumns.coerceIn(2, 4)
+            val orientMode = escapeHtml(layout.orientationMode)
+            val densityMode = escapeHtml(layout.densityMode)
             val refreshMs = layout.refreshSeconds.coerceIn(5, 300) * 1000
 
             val bodyContent = if (safeIframe.isNotEmpty()) {
@@ -303,7 +306,7 @@ class DashHubHttpServer(
             } else {
                 val activeWidgets = layout.widgets.filter { it.enabled }
                 val cards = activeWidgets.joinToString("\n") { w ->
-                    val span = w.colSpan.coerceIn(1, cols)
+                    val span = w.colSpan.coerceIn(1, 3)
                     val color = safeColor(w.accentColor)
                     val wTitle = escapeHtml(w.title)
                     val wSub = escapeHtml(w.subtitle)
@@ -354,39 +357,102 @@ class DashHubHttpServer(
                             <div class="note-text" style="color:$color">${wSub.ifEmpty { "Benutzerdefinierte Kachel" }}</div>
                         """.trimIndent()
                     }
-                    """<section class="card" style="grid-column: span $span; border-top: 3px solid $color">$inner</section>"""
+                    """<section class="card" style="--span:$span; border-top: 3px solid $color">$inner</section>"""
                 }
-                """<main class="grid" style="grid-template-columns: repeat($cols, 1fr);">$cards</main>"""
+                """<main class="grid">$cards</main>"""
             }
 
             return """<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/>
 <title>$safeTitle</title>
 <style>
-  :root{--bg:#0b0f17;--card:#151c28;--border:#243044;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;}
+  :root{
+    --bg:#0b0f17;--card:#151c28;--border:#243044;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;
+    --cols-portrait:$portCols;--cols-landscape:$landCols;
+    --cols:var(--cols-landscape);
+    --pad:16px;--gap:14px;--clock-size:44px;--metric-size:24px;--label-size:12px;--min-card-h:145px;
+  }
+  /* Density Overrides */
+  body[data-density="compact"]{--pad:10px;--gap:10px;--clock-size:34px;--metric-size:20px;--min-card-h:115px;}
+  body[data-density="comfortable"]{--pad:20px;--gap:18px;--clock-size:48px;--metric-size:27px;--min-card-h:165px;}
+
+  /* Breakpoint 1: Compact Portrait (<600px) */
+  @media (orientation: portrait) and (max-width: 599px) {
+    body[data-orient-mode="auto"] {
+      --cols: min(var(--cols-portrait), 2);
+      --pad: 12px; --gap: 10px; --clock-size: 34px; --metric-size: 20px; --label-size: 11px; --min-card-h: 125px;
+    }
+  }
+  @media (orientation: portrait) and (max-width: 399px) {
+    body[data-orient-mode="auto"] { --cols: 1; }
+  }
+  /* Breakpoint 2: Medium/Tablet Portrait (>=600px) */
+  @media (orientation: portrait) and (min-width: 600px) {
+    body[data-orient-mode="auto"] {
+      --cols: var(--cols-portrait);
+      --pad: 16px; --gap: 14px; --clock-size: 40px; --metric-size: 24px; --label-size: 12px; --min-card-h: 155px;
+    }
+  }
+  /* Breakpoint 3: Compact Landscape (<840px) */
+  @media (orientation: landscape) and (max-width: 839px) {
+    body[data-orient-mode="auto"] {
+      --cols: min(var(--cols-landscape), 3);
+      --pad: 10px; --gap: 10px; --clock-size: 32px; --metric-size: 19px; --label-size: 11px; --min-card-h: 110px;
+    }
+  }
+  /* Breakpoint 4: Nest Hub 1024x600 & Wide Landscape (>=840px) */
+  @media (orientation: landscape) and (min-width: 840px) {
+    body[data-orient-mode="auto"] {
+      --cols: var(--cols-landscape);
+      --pad: 16px; --gap: 14px; --clock-size: 44px; --metric-size: 24px; --label-size: 12px; --min-card-h: 150px;
+    }
+  }
+
+  /* Explicit Orientation Pinning from Editor */
+  body[data-orient-mode="portrait"] { --cols: var(--cols-portrait); }
+  body[data-orient-mode="landscape"] { --cols: var(--cols-landscape); }
+
   *{box-sizing:border-box;margin:0;padding:0;}
   body{background:var(--bg);color:var(--text);font-family:-apple-system,Roboto,sans-serif;width:100vw;height:100vh;overflow:hidden;display:flex;flex-direction:column;}
-  header{display:flex;justify-content:space-between;align-items:center;padding:12px 24px;border-bottom:1px solid var(--border);background:#101622;}
-  header h1{font-size:20px;font-weight:600;}
-  .badge{font-size:13px;color:var(--ok);background:rgba(63,185,80,.12);border:1px solid rgba(63,185,80,.35);padding:4px 12px;border-radius:999px;}
-  .grid{flex:1;display:grid;gap:14px;padding:16px 22px;overflow-y:auto;}
-  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px;display:flex;flex-direction:column;justify-content:center;gap:8px;min-height:140px;}
-  .label{font-size:11px;color:var(--muted);letter-spacing:1px;font-weight:600;text-transform:uppercase;}
-  .clock{font-size:42px;font-weight:700;font-variant-numeric:tabular-nums;}
-  .metric{font-size:24px;font-weight:700;}
-  .note-text{font-size:18px;font-weight:500;line-height:1.35;white-space:pre-wrap;}
+  header{display:flex;justify-content:space-between;align-items:center;padding:10px 20px;border-bottom:1px solid var(--border);background:#101622;gap:12px;}
+  header h1{font-size:19px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .badges{display:flex;align-items:center;gap:8px;flex-shrink:0;}
+  .badge{font-size:12px;color:var(--ok);background:rgba(63,185,80,.12);border:1px solid rgba(63,185,80,.35);padding:4px 10px;border-radius:999px;}
+  .badge-orient{font-size:11px;color:var(--accent);background:rgba(88,166,255,.12);border:1px solid rgba(88,166,255,.35);padding:4px 10px;border-radius:999px;}
+  .grid{flex:1;display:grid;grid-template-columns:repeat(var(--cols), minmax(0, 1fr));gap:var(--gap);padding:var(--gap) 18px;overflow-y:auto;align-content:stretch;}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:var(--pad);display:flex;flex-direction:column;justify-content:center;gap:8px;min-height:var(--min-card-h);grid-column:span min(var(--span, 1), var(--cols));}
+  .label{font-size:var(--label-size);color:var(--muted);letter-spacing:1px;font-weight:600;text-transform:uppercase;}
+  .clock{font-size:var(--clock-size);font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1;}
+  .metric{font-size:var(--metric-size);font-weight:700;word-break:break-word;}
+  .note-text{font-size:17px;font-weight:500;line-height:1.35;white-space:pre-wrap;}
   .sub{font-size:13px;color:var(--muted);}
   .tile-frame{width:100%;flex:1;min-height:120px;border-radius:8px;background:#090c10;}
-  .action-btn{border:none;color:#0b0f17;font-weight:700;font-size:15px;padding:12px 16px;border-radius:10px;cursor:pointer;}
+  .action-btn{border:none;color:#0b0f17;font-weight:700;font-size:15px;padding:12px 16px;min-height:48px;border-radius:10px;cursor:pointer;}
   .action-btn:active{opacity:.85;}
   .iframe-wrap{flex:1;width:100%;height:100%;}
   .iframe-wrap iframe{width:100%;height:100%;border:none;}
 </style></head>
-<body>
-<header><h1>$safeTitle</h1><div class="badge">LIVE DASHHUB · REV ${layout.revision}</div></header>
+<body data-orient-mode="$orientMode" data-density="$densityMode">
+<header>
+  <h1>$safeTitle</h1>
+  <div class="badges">
+    <div id="orient-badge" class="badge-orient">AUTO</div>
+    <div class="badge">LIVE · REV ${layout.revision}</div>
+  </div>
+</header>
 $bodyContent
 <script>
 const CURRENT_REV = ${layout.revision};
+function updateOrientBadge(){
+  const el = document.getElementById('orient-badge');
+  if(!el) return;
+  const isLand = window.innerWidth >= window.innerHeight;
+  const cols = getComputedStyle(document.body).getPropertyValue('--cols').trim();
+  const mode = document.body.getAttribute('data-orient-mode') || 'auto';
+  const bp = isLand ? (window.innerWidth >= 840 ? 'NEST-HUB-LAND' : 'COMPACT-LAND')
+                    : (window.innerWidth >= 600 ? 'TABLET-PORT' : 'COMPACT-PORT');
+  el.textContent = bp + ' · ' + window.innerWidth + '×' + window.innerHeight + ' (' + mode + ')';
+}
 function bindAll(key, value){
   document.querySelectorAll('[data-bind="'+key+'"]').forEach(el => { el.textContent = value; });
 }
@@ -426,6 +492,9 @@ async function runScript(scriptId, btn){
     if(st) st.textContent = 'Netzwerkfehler';
   }
 }
+updateOrientBadge();
+window.addEventListener('resize', updateOrientBadge);
+window.addEventListener('orientationchange', updateOrientBadge);
 refreshStats();
 setInterval(refreshStats, $refreshMs);
 setInterval(checkLayoutRevision, 4000);

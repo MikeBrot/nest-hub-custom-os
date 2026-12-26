@@ -47,20 +47,23 @@ pytest -v
 
 ## Android-App (APK)
 
-Unter `android/` befindet sich die native Android-Implementierung (`de.mikebrot.nesthubos`, `v1.1.0`, Android 8.0+ / API 26–35) mit identischem Funktionsumfang im **Software-Modus (DashHub / Cast V2)** plus Live-Editor & Skript-Engine:
+Unter `android/` befindet sich die native Android-Implementierung (`de.mikebrot.nesthubos`, `v1.2.0`, Android 8.0+ / API 26–35) mit **Software-Modus (DashHub / Cast V2)**, **Live-Editor**, **Skript-Engine** und **responsivem Hoch-/Querformat-Layout**:
 
+- **Responsives Hoch-/Querformat-System (`ResponsiveLayoutPolicy` + `layout-land/` + `dimens`):**
+  - 4 explizite Breakpoints (`COMPACT_PORTRAIT`, `MEDIUM_PORTRAIT`, `COMPACT_LANDSCAPE`, `NEST_HUB_LANDSCAPE` ab `840dp` für 1024×600)
+  - Natives **Hochformat-Layout** (gestapelt) & **Querformat-Split-Pane-Layout** (Steuerung links, Live-`debug.log`-Konsole rechts) mit rotationssicherem Runtime-State (`NestHubAppState` — Cast-Verbindung und DashHub-Server bleiben beim Drehen aktiv!)
+  - Getrennte Spaltenzahlen für Hochformat (`1–3`) und Querformat (`2–4`), Ausrichtungs-Modus (`auto`/`portrait`/`landscape`), UI-Dichte (`auto`/`compact`/`comfortable`) sowie Persistenz von aktivem Tab & Ausrichtung in `dashboard_layout.json`
+  - CSS-Media-Queries & automatisches `colSpan`-Clamping direkt im DashHub-Webserver für Google Nest Hub (2. Gen.)
 - **mDNS/NSD-Gerätesuche** (`_googlecast._tcp.` via `NsdManager` + `MulticastLock`) & direkte IP/Port-Verbindung
 - **Natives Google Cast V2 TLS-Protokoll** (`CastV2Proto` + `NestHubCastClient`) inkl. DashCast (`84912283`), Keep-Alive, Lautstärke/Mute und App-Stopp
-- **Lokaler Live-Dashboard-Editor** (`DashboardLayoutStore` → `dashboard_layout.json`): Kacheln (`clock`, `host_info`, `network`, `memory`, `battery`, `status`, `note`, `iframe`, `action_button`) im laufenden Betrieb hinzufügen, per ▲/▼ verschieben, konfigurieren (Titel, Text, Farbe, Breite 1–3, Spalten 2–4) und dauerhaft speichern — der Nest Hub aktualisiert sich automatisch live über `/api/layout`
+- **Lokaler Live-Dashboard-Editor** (`DashboardLayoutStore` → `dashboard_layout.json`): Kacheln (`clock`, `host_info`, `network`, `memory`, `battery`, `status`, `note`, `iframe`, `action_button`) im laufenden Betrieb hinzufügen, per ▲/▼ verschieben, konfigurieren und dauerhaft speichern — automatisches Live-Reload über `/api/layout`
 - **Skript- & Makro-Manager** (`ScriptManager` → `scripts.json`): Benutzerdefinierte Makros (`LOG`, `SLEEP`, `DASHHUB_START`, `CONNECT`, `CAST $DASHHUB_URL`, `VOLUME`, `MUTE`, `STOP_APP`, `ADD_NOTE`, `HTTP_GET`, `HTTP_POST`) und lokale Shell-Skripte (`/system/bin/sh`) direkt per Button, Event (`on_app_start`, `on_connect`, `on_server_start`) oder Nest-Hub-Kachel (`POST /api/scripts/{id}/run`) ausführen — ohne Neukompilierung
-- **Integrierter LAN-DashHub-Webserver** (`1024×600`, Live-Android-Telemetrie `/api/stats`, `/api/layout`, `/api/scripts`, `/health`)
-- **GitHub-Selbst-Update** (`main`-Branch-Prüfung & direkter Release-APK-Download/Install via `FileProvider`)
-- **Sequentielle Netzwerk-Diagnose** & Live-`debug.log`-Konsole
+- **GitHub-Selbst-Update** (`main`-Branch-Prüfung & direkter Release-APK-Download/Install via `FileProvider`) & **Live-`debug.log`**
 
 ### APK direkt herunterladen
 
-- **Signierte Android-APK (`v1.1.0`, Live-Editor + Skript-Manager):** [`releases/nest-hub-custom-os-v1.1.0.apk`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.1.0.apk)
-- **Ältere Version (`v1.0.0`):** [`releases/nest-hub-custom-os-v1.0.0.apk`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.0.0.apk)
+- **Signierte Android-APK (`v1.2.0`, Responsive Hoch-/Querformat + Editor + Skripte):** [`releases/nest-hub-custom-os-v1.2.0.apk`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.2.0.apk)
+- **Ältere Versionen:** [`v1.1.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.1.0.apk) · [`v1.0.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.0.0.apk)
 
 ### APK selbst bauen
 

@@ -258,4 +258,74 @@ class NestHubCoreTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun testResponsiveLayoutPolicyBreakpointsAndStatePersistence() {
+        val dir = createTempDirectory("nesthub-responsive-test").toFile()
+        try {
+            val logger = DebugLogStore(File(dir, "debug.log"))
+            val layoutFile = File(dir, "dashboard_layout.json")
+            val store = DashboardLayoutStore(layoutFile, logger)
+
+            store.setPortraitColumns(2)
+            store.setLandscapeColumns(4)
+            store.setOrientationMode("auto")
+            store.setDensityMode("comfortable")
+            store.saveUiViewState("landscape", 1)
+
+            val cfg = store.getLayout()
+
+            // Breakpoint 1: Compact Portrait phone (360x780dp) -> clamps to 1 column on narrow phones
+            val narrowPortrait = ResponsiveLayoutPolicy.resolveProfile(360, 780, cfg)
+            assertEquals(ResponsiveBreakpoint.COMPACT_PORTRAIT, narrowPortrait.breakpoint)
+            assertEquals("portrait", narrowPortrait.orientation)
+            assertEquals(1, narrowPortrait.effectiveColumns)
+            assertEquals(1, narrowPortrait.clampColSpan(3))
+            assertFalse(narrowPortrait.useSplitPane)
+
+            // Breakpoint 2: Standard Portrait phone (412x915dp) -> 2 columns
+            val stdPortrait = ResponsiveLayoutPolicy.resolveProfile(412, 915, cfg)
+            assertEquals(ResponsiveBreakpoint.COMPACT_PORTRAIT, stdPortrait.breakpoint)
+            assertEquals(2, stdPortrait.effectiveColumns)
+            assertEquals(2, stdPortrait.clampColSpan(3))
+
+            // Breakpoint 3: Tablet Portrait (720x1024dp)
+            val medPortrait = ResponsiveLayoutPolicy.resolveProfile(720, 1024, cfg)
+            assertEquals(ResponsiveBreakpoint.MEDIUM_PORTRAIT, medPortrait.breakpoint)
+            assertEquals(2, medPortrait.effectiveColumns)
+
+            // Breakpoint 4: Compact Landscape phone (780x360dp) -> split pane active, max 3 cols
+            val compactLand = ResponsiveLayoutPolicy.resolveProfile(780, 360, cfg)
+            assertEquals(ResponsiveBreakpoint.COMPACT_LANDSCAPE, compactLand.breakpoint)
+            assertEquals("landscape", compactLand.orientation)
+            assertEquals(3, compactLand.effectiveColumns)
+            assertTrue(compactLand.useSplitPane)
+
+            // Breakpoint 5: Nest Hub 2nd Gen Landscape (1024x600dp) -> full 4 cols, split pane
+            val nestHubLand = ResponsiveLayoutPolicy.resolveProfile(1024, 600, cfg)
+            assertEquals(ResponsiveBreakpoint.NEST_HUB_LANDSCAPE, nestHubLand.breakpoint)
+            assertEquals(4, nestHubLand.effectiveColumns)
+            assertTrue(nestHubLand.useSplitPane)
+            assertTrue(nestHubLand.clockTextSp >= 44)
+
+            // Verify persistence across cold app restart
+            val reloaded = DashboardLayoutStore(layoutFile, logger).getLayout()
+            assertEquals(2, reloaded.portraitColumns)
+            assertEquals(4, reloaded.landscapeColumns)
+            assertEquals("auto", reloaded.orientationMode)
+            assertEquals("comfortable", reloaded.densityMode)
+            assertEquals("landscape", reloaded.lastOrientation)
+            assertEquals(1, reloaded.lastActiveTab)
+
+            // Verify rendered DashHub HTML contains Portrait & Landscape CSS media queries
+            val html = DashHubHttpServer.renderDashboardHtml("Responsive Hub", "", reloaded)
+            assertTrue(html.contains("--cols-portrait:2"))
+            assertTrue(html.contains("--cols-landscape:4"))
+            assertTrue(html.contains("@media (orientation: portrait)"))
+            assertTrue(html.contains("@media (orientation: landscape) and (min-width: 840px)"))
+            assertTrue(html.contains("data-density=\"comfortable\""))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

@@ -1,11 +1,8 @@
 package de.mikebrot.nesthubos
 
 import android.content.Intent
-import android.content.IntentFilter
 import android.graphics.Color
 import android.net.Uri
-import android.os.BatteryManager
-import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -22,29 +19,20 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.tabs.TabLayout
-import org.json.JSONObject
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
-    private val bgExecutor = Executors.newCachedThreadPool()
+    private lateinit var appState: NestHubAppState
 
-    private lateinit var logStore: DebugLogStore
-    private lateinit var layoutStore: DashboardLayoutStore
-    private lateinit var castClient: NestHubCastClient
-    private lateinit var discoveryManager: CastDiscoveryManager
-    private lateinit var scriptManager: ScriptManager
-    private lateinit var dashHubServer: DashHubHttpServer
-    private lateinit var updater: GitHubUpdater
-    private lateinit var diagnostics: DiagnosticsRunner
-
-    // Header & Software-Modus views
+    // Header & Navigation
+    private lateinit var tvSubtitle: TextView
     private lateinit var tvUpdateBadge: TextView
+    private lateinit var tabLayout: TabLayout
+    private lateinit var svMainContent: ScrollView
+
+    // Software-Modus views
     private lateinit var tvConnStatus: TextView
     private lateinit var spDevices: Spinner
     private lateinit var etHost: EditText
@@ -60,9 +48,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cbKeepAlive: CheckBox
     private lateinit var etKeepAliveSec: EditText
 
-    // Editor views
+    // Responsive Editor views
     private lateinit var tvLayoutRev: TextView
+    private lateinit var tvResponsiveStatus: TextView
+    private lateinit var spPortraitColumns: Spinner
     private lateinit var spGridColumns: Spinner
+    private lateinit var spOrientationMode: Spinner
+    private lateinit var spDensityMode: Spinner
     private lateinit var llWidgetList: LinearLayout
     private lateinit var tvWidgetFormTitle: TextView
     private lateinit var spWidgetType: Spinner
@@ -100,7 +92,8 @@ class MainActivity : AppCompatActivity() {
     private var latestApkUrl: String? = null
     private var editingWidgetId: String? = null
     private var editingScriptId: String? = null
-    private var suppressColumnCallback = false
+    private var activeTabIndex: Int = 0
+    private var suppressResponsiveSpinnerCallbacks = false
 
     private val accentColors = listOf(
         "#58A6FF" to "Blau (#58A6FF)",
@@ -126,120 +119,108 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        logStore = DebugLogStore(File(filesDir, "debug.log"))
-        layoutStore = DashboardLayoutStore(File(filesDir, "dashboard_layout.json"), logStore)
-        castClient = NestHubCastClient(logStore)
-        discoveryManager = CastDiscoveryManager(this, logStore)
-
-        val runtimeBridge = object : ScriptRuntimeBridge {
-            override fun getDashHubUrl(): String = dashHubServer.lanUrl
-
-            override fun startDashHubServer(port: Int?): String {
-                val targetPort = port ?: (etDashPort.text.toString().toIntOrNull() ?: 8765)
-                val url = dashHubServer.start(targetPort)
-                runOnUiThread {
-                    btnToggleServer.text = "DashHub stoppen"
-                    tvServerUrl.text = url
-                    etCastUrl.setText(url)
-                }
-                return url
+        appState = NestHubAppState.getInstance(applicationContext)
+        appState.uiCallbacks = object : NestHubAppState.RuntimeUiCallbacks {
+            override fun onServerStateChanged(running: Boolean, url: String) {
+                runOnUiThread { syncServerUi(running, url) }
             }
 
-            override fun stopDashHubServer() {
-                dashHubServer.stop()
-                runOnUiThread {
-                    btnToggleServer.text = "DashHub starten"
-                    tvServerUrl.text = "Server gestoppt"
-                }
+            override fun onCastConnectionChanged(connected: Boolean, host: String) {
+                runOnUiThread { syncConnectionUi(connected, host) }
             }
 
-            override fun connectCast(host: String, port: Int) {
-                val snap = castClient.connect(host, port)
-                runOnUiThread {
-                    tvConnStatus.text = "Verbunden (${snap.host})"
-                    tvConnStatus.setTextColor(getColor(R.color.status_ok))
-                }
-            }
-
-            override fun castUrl(url: String) {
-                castClient.castDashboardUrl(url, force = true)
-            }
-
-            override fun setVolume(percent: Int) {
-                castClient.setVolume(percent / 100.0)
-            }
-
-            override fun setMuted(muted: Boolean) {
-                castClient.setMuted(muted)
-            }
-
-            override fun stopCastApp() {
-                castClient.stopActiveApp()
-            }
-
-            override fun addDashboardNote(title: String, body: String) {
-                layoutStore.addWidget(
-                    DashboardWidget(
-                        id = "w-${UUID.randomUUID().toString().take(8)}",
-                        type = "note",
-                        title = title,
-                        subtitle = body,
-                        accentColor = "#3FB950",
-                        colSpan = 1,
-                        enabled = true,
-                    ),
-                )
-            }
+            override fun getPreferredDashPort(): Int =
+                etDashPort.text.toString().toIntOrNull() ?: 8765
         }
-
-        scriptManager = ScriptManager(
-            scriptsFile = File(filesDir, "scripts.json"),
-            workDir = filesDir,
-            logger = logStore,
-            runtimeBridge = runtimeBridge,
-        )
-        dashHubServer = DashHubHttpServer(
-            logger = logStore,
-            statsProvider = { buildAndroidStats() },
-            layoutStore = layoutStore,
-            scriptManager = scriptManager,
-        )
-        updater = GitHubUpdater(logStore)
-        diagnostics = DiagnosticsRunner(logStore)
 
         bindViews()
         setupTabs()
         setupEditorSpinners()
         setupScriptSpinners()
         loadPreferences()
+
+        // Restore active tab, editing widget/script & scroll position across rotation OR cold restart
+        val savedLayout = appState.layoutStore.getLayout()
+        activeTabIndex = savedInstanceState?.getInt(KEY_ACTIVE_TAB, savedLayout.lastActiveTab)
+            ?: savedLayout.lastActiveTab
+        editingWidgetId = savedInstanceState?.getString(KEY_EDIT_WIDGET_ID)
+        editingScriptId = savedInstanceState?.getString(KEY_EDIT_SCRIPT_ID)
+        val savedScrollY = savedInstanceState?.getInt(KEY_SCROLL_Y, 0) ?: 0
+
         setupListeners()
 
-        // Populate live UI state from persistent local JSON stores
-        val recent = logStore.readRecent(300)
+        // Apply active tab & restore live runtime state (server + cast session survive rotation!)
+        tabLayout.getTabAt(activeTabIndex.coerceIn(0, 4))?.select()
+        syncServerUi(appState.dashHubServer.isRunning, appState.dashHubServer.lanUrl)
+        val snap = appState.castClient.getStatusSnapshot()
+        syncConnectionUi(snap.connected, snap.host)
+
+        // Populate existing debug.log and attach live listeners
+        val recent = appState.logStore.readRecent(300)
         tvLogConsole.text = if (recent.isEmpty()) "" else recent.joinToString("\n") + "\n"
-        logStore.addListener(logListener)
-        layoutStore.addListener(layoutListener)
-        scriptManager.addListener(scriptsListener)
+        svLog.post { svLog.fullScroll(View.FOCUS_DOWN) }
+        appState.logStore.addListener(logListener)
+        appState.layoutStore.addListener(layoutListener)
+        appState.scriptManager.addListener(scriptsListener)
 
-        renderEditorWidgetList(layoutStore.getLayout())
-        refreshScriptSpinners(scriptManager.listScripts())
+        renderEditorWidgetList(savedLayout)
+        refreshScriptSpinners(appState.scriptManager.listScripts())
 
-        logStore.log(
-            "Nest Hub Custom OS Android v${BuildConfig.VERSION_NAME} gestartet (DashHub + Live-Editor + Skript-Engine).",
-            "INFO",
-            "GUI",
-        )
+        // Restore any in-progress widget edit after rotation
+        editingWidgetId?.let { id ->
+            savedLayout.widgets.firstOrNull { it.id == id }?.let { loadWidgetIntoForm(it) }
+        }
+        if (savedScrollY > 0) {
+            svMainContent.post { svMainContent.scrollTo(0, savedScrollY) }
+        }
 
-        // Trigger on_app_start user scripts asynchronously
-        bgExecutor.execute { scriptManager.triggerEvent("on_app_start") }
+        val profile = currentResponsiveProfile(savedLayout)
+        appState.layoutStore.saveUiViewState(profile.orientation, activeTabIndex)
+        tvSubtitle.text = profile.summaryLabel()
 
-        if (cbAutoUpdate.isChecked) {
-            runUpdateCheck()
+        // One-time startup actions (skipped on orientation rotation!)
+        if (appState.startupInitialized.compareAndSet(false, true)) {
+            appState.logStore.log(
+                "Nest Hub Custom OS Android v${BuildConfig.VERSION_NAME} gestartet — ${profile.summaryLabel()}.",
+                "INFO",
+                "GUI",
+            )
+            appState.bgExecutor.execute { appState.scriptManager.triggerEvent("on_app_start") }
+            if (cbAutoUpdate.isChecked) {
+                runUpdateCheck()
+            }
+        } else {
+            appState.logStore.log(
+                "Ausrichtung gewechselt -> ${profile.summaryLabel()} (SplitPane=${profile.useSplitPane}).",
+                "INFO",
+                "LAYOUT",
+            )
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(KEY_ACTIVE_TAB, activeTabIndex)
+        outState.putString(KEY_EDIT_WIDGET_ID, editingWidgetId)
+        outState.putString(KEY_EDIT_SCRIPT_ID, editingScriptId)
+        outState.putInt(KEY_SCROLL_Y, svMainContent.scrollY)
+    }
+
+    private fun currentResponsiveProfile(cfg: DashboardLayoutConfig): ResponsiveProfile {
+        val conf = resources.configuration
+        return ResponsiveLayoutPolicy.resolveProfile(
+            widthDp = conf.screenWidthDp.coerceAtLeast(320),
+            heightDp = conf.screenHeightDp.coerceAtLeast(320),
+            config = cfg,
+        )
+    }
+
     private fun bindViews() {
+        tvSubtitle = findViewById(R.id.tvSubtitle)
         tvUpdateBadge = findViewById(R.id.tvUpdateBadge)
+        tabLayout = findViewById(R.id.tabLayout)
+        svMainContent = findViewById(R.id.svMainContent)
+
         tvConnStatus = findViewById(R.id.tvConnStatus)
         spDevices = findViewById(R.id.spDevices)
         etHost = findViewById(R.id.etHost)
@@ -256,7 +237,11 @@ class MainActivity : AppCompatActivity() {
         etKeepAliveSec = findViewById(R.id.etKeepAliveSec)
 
         tvLayoutRev = findViewById(R.id.tvLayoutRev)
+        tvResponsiveStatus = findViewById(R.id.tvResponsiveStatus)
+        spPortraitColumns = findViewById(R.id.spPortraitColumns)
         spGridColumns = findViewById(R.id.spGridColumns)
+        spOrientationMode = findViewById(R.id.spOrientationMode)
+        spDensityMode = findViewById(R.id.spDensityMode)
         llWidgetList = findViewById(R.id.llWidgetList)
         tvWidgetFormTitle = findViewById(R.id.tvWidgetFormTitle)
         spWidgetType = findViewById(R.id.spWidgetType)
@@ -293,7 +278,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupTabs() {
-        val tabLayout = findViewById<TabLayout>(R.id.tabLayout)
         val tabViews = listOf<View>(
             findViewById(R.id.tabSoftware),
             findViewById(R.id.tabEditor),
@@ -306,9 +290,12 @@ class MainActivity : AppCompatActivity() {
         }
         tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab) {
+                activeTabIndex = tab.position
                 tabViews.forEachIndexed { idx, view ->
                     view.visibility = if (idx == tab.position) View.VISIBLE else View.GONE
                 }
+                val profile = currentResponsiveProfile(appState.layoutStore.getLayout())
+                appState.layoutStore.saveUiViewState(profile.orientation, activeTabIndex)
             }
 
             override fun onTabUnselected(tab: TabLayout.Tab) = Unit
@@ -317,10 +304,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupEditorSpinners() {
+        spPortraitColumns.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            listOf("1 Spalte", "2 Spalten", "3 Spalten"),
+        )
         spGridColumns.adapter = ArrayAdapter(
             this,
             android.R.layout.simple_spinner_dropdown_item,
-            listOf("2", "3", "4"),
+            listOf("2 Spalten", "3 Spalten", "4 Spalten"),
+        )
+        spOrientationMode.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            DashboardLayoutConfig.VALID_ORIENTATION_MODES,
+        )
+        spDensityMode.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            DashboardLayoutConfig.VALID_DENSITY_MODES,
         )
         spWidgetType.adapter = ArrayAdapter(
             this,
@@ -370,9 +372,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.btnCheckUpdate).setOnClickListener { runUpdateCheck() }
         findViewById<MaterialButton>(R.id.btnDownloadApk).setOnClickListener { onDownloadOrOpenUpdate() }
         findViewById<MaterialButton>(R.id.btnClearLog).setOnClickListener {
-            logStore.clear()
+            appState.logStore.clear()
             tvLogConsole.text = ""
-            logStore.log("debug.log geleert.", "INFO", "GUI")
+            appState.logStore.log("debug.log geleert.", "INFO", "GUI")
         }
 
         // Software-Modus (Cast & DashHub)
@@ -389,7 +391,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<MaterialButton>(R.id.btnScan).setOnClickListener {
-            discoveryManager.startDiscovery { found ->
+            appState.discoveryManager.startDiscovery { found ->
                 runOnUiThread {
                     discoveredDevices.clear()
                     discoveredDevices.addAll(found)
@@ -413,16 +415,13 @@ class MainActivity : AppCompatActivity() {
             val host = etHost.text.toString().trim()
             val port = etPort.text.toString().toIntOrNull() ?: 8009
             savePreferences()
-            bgExecutor.execute {
+            appState.bgExecutor.execute {
                 try {
-                    val snap = castClient.connect(host, port)
-                    runOnUiThread {
-                        tvConnStatus.text = "Verbunden (${snap.host})"
-                        tvConnStatus.setTextColor(getColor(R.color.status_ok))
-                    }
-                    scriptManager.triggerEvent("on_connect")
+                    val snap = appState.castClient.connect(host, port)
+                    runOnUiThread { syncConnectionUi(true, snap.host) }
+                    appState.scriptManager.triggerEvent("on_connect")
                 } catch (e: Exception) {
-                    logStore.log("Verbindung fehlgeschlagen: ${e.message}", "ERROR", "CAST")
+                    appState.logStore.log("Verbindung fehlgeschlagen: ${e.message}", "ERROR", "CAST")
                     runOnUiThread {
                         tvConnStatus.text = "Verbindungsfehler"
                         tvConnStatus.setTextColor(getColor(R.color.status_err))
@@ -432,74 +431,69 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<MaterialButton>(R.id.btnDisconnect).setOnClickListener {
-            bgExecutor.execute {
-                castClient.disconnect()
-                runOnUiThread {
-                    tvConnStatus.text = "Nicht verbunden"
-                    tvConnStatus.setTextColor(getColor(R.color.text_muted))
-                }
+            appState.bgExecutor.execute {
+                appState.castClient.disconnect()
+                runOnUiThread { syncConnectionUi(false, "") }
             }
         }
 
         findViewById<MaterialButton>(R.id.btnRefreshStatus).setOnClickListener {
-            bgExecutor.execute {
+            appState.bgExecutor.execute {
                 try {
-                    if (castClient.isConnected) castClient.requestStatus()
-                    val s = castClient.getStatusSnapshot()
-                    logStore.log(
+                    if (appState.castClient.isConnected) appState.castClient.requestStatus()
+                    val s = appState.castClient.getStatusSnapshot()
+                    appState.logStore.log(
                         "Status: connected=${s.connected}, app=${s.displayName.ifEmpty { "Idle" }}, vol=${(s.volumeLevel * 100).toInt()}%, muted=${s.volumeMuted}",
                         "INFO",
                         "CAST",
                     )
                 } catch (e: Exception) {
-                    logStore.log("Status-Fehler: ${e.message}", "WARN", "CAST")
+                    appState.logStore.log("Status-Fehler: ${e.message}", "WARN", "CAST")
                 }
             }
         }
 
         findViewById<MaterialButton>(R.id.btnSetVolume).setOnClickListener {
             val level = seekVolume.progress / 100.0
-            bgExecutor.execute {
-                runCatching { castClient.setVolume(level) }
-                    .onFailure { logStore.log("Lautstärke-Fehler: ${it.message}", "ERROR", "CAST") }
+            appState.bgExecutor.execute {
+                runCatching { appState.castClient.setVolume(level) }
+                    .onFailure { appState.logStore.log("Lautstärke-Fehler: ${it.message}", "ERROR", "CAST") }
             }
         }
 
         findViewById<MaterialButton>(R.id.btnMute).setOnClickListener {
             muted = !muted
-            bgExecutor.execute {
-                runCatching { castClient.setMuted(muted) }
-                    .onFailure { logStore.log("Mute-Fehler: ${it.message}", "ERROR", "CAST") }
+            appState.bgExecutor.execute {
+                runCatching { appState.castClient.setMuted(muted) }
+                    .onFailure { appState.logStore.log("Mute-Fehler: ${it.message}", "ERROR", "CAST") }
             }
         }
 
         findViewById<MaterialButton>(R.id.btnQuitApp).setOnClickListener {
-            bgExecutor.execute {
-                runCatching { castClient.stopActiveApp() }
-                    .onFailure { logStore.log("App-Stopp-Fehler: ${it.message}", "ERROR", "CAST") }
+            appState.bgExecutor.execute {
+                runCatching { appState.castClient.stopActiveApp() }
+                    .onFailure { appState.logStore.log("App-Stopp-Fehler: ${it.message}", "ERROR", "CAST") }
             }
         }
 
         btnToggleServer.setOnClickListener {
-            if (dashHubServer.isRunning) {
-                dashHubServer.stop()
-                btnToggleServer.text = "DashHub starten"
-                tvServerUrl.text = "Server gestoppt"
+            if (appState.dashHubServer.isRunning) {
+                appState.dashHubServer.stop()
+                syncServerUi(false, "")
                 return@setOnClickListener
             }
 
-            dashHubServer.title = etDashTitle.text.toString().ifBlank { "Nest Hub DashHub" }
-            dashHubServer.iframeUrl = etDashIframe.text.toString().trim()
+            appState.dashHubServer.title = etDashTitle.text.toString().ifBlank { "Nest Hub DashHub" }
+            appState.dashHubServer.iframeUrl = etDashIframe.text.toString().trim()
             val port = etDashPort.text.toString().toIntOrNull() ?: 8765
             savePreferences()
             try {
-                val url = dashHubServer.start(port)
-                btnToggleServer.text = "DashHub stoppen"
-                tvServerUrl.text = url
+                val url = appState.dashHubServer.start(port)
+                syncServerUi(true, url)
                 etCastUrl.setText(url)
-                bgExecutor.execute { scriptManager.triggerEvent("on_server_start") }
+                appState.bgExecutor.execute { appState.scriptManager.triggerEvent("on_server_start") }
             } catch (e: Exception) {
-                logStore.log("DashHub-Start fehlgeschlagen: ${e.message}", "ERROR", "DASHHUB")
+                appState.logStore.log("DashHub-Start fehlgeschlagen: ${e.message}", "ERROR", "DASHHUB")
                 Toast.makeText(this, "Server-Fehler: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
@@ -511,29 +505,65 @@ class MainActivity : AppCompatActivity() {
             val intervalSec = etKeepAliveSec.text.toString().toIntOrNull() ?: 480
             savePreferences()
 
-            bgExecutor.execute {
+            appState.bgExecutor.execute {
                 try {
-                    castClient.castDashboardUrl(url, force = force)
+                    appState.castClient.castDashboardUrl(url, force = force)
                     if (keepAlive) {
-                        castClient.startKeepAlive(url, intervalSec)
+                        appState.castClient.startKeepAlive(url, intervalSec)
                     }
                 } catch (e: Exception) {
-                    logStore.log("Cast fehlgeschlagen: ${e.message}", "ERROR", "CAST")
+                    appState.logStore.log("Cast fehlgeschlagen: ${e.message}", "ERROR", "CAST")
                 }
             }
         }
 
         findViewById<MaterialButton>(R.id.btnStopKeepAlive).setOnClickListener {
-            castClient.stopKeepAlive()
+            appState.castClient.stopKeepAlive()
         }
 
-        // Editor listeners
+        // Responsive Editor listeners
+        spPortraitColumns.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (suppressResponsiveSpinnerCallbacks) return
+                val cols = position + 1
+                if (appState.layoutStore.getLayout().portraitColumns != cols) {
+                    appState.layoutStore.setPortraitColumns(cols)
+                }
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
         spGridColumns.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (suppressColumnCallback) return
+                if (suppressResponsiveSpinnerCallbacks) return
                 val cols = position + 2
-                if (layoutStore.getLayout().columns != cols) {
-                    layoutStore.setColumns(cols)
+                if (appState.layoutStore.getLayout().landscapeColumns != cols) {
+                    appState.layoutStore.setLandscapeColumns(cols)
+                }
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        spOrientationMode.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (suppressResponsiveSpinnerCallbacks) return
+                val mode = DashboardLayoutConfig.VALID_ORIENTATION_MODES.getOrElse(position) { "auto" }
+                if (appState.layoutStore.getLayout().orientationMode != mode) {
+                    appState.layoutStore.setOrientationMode(mode)
+                }
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        spDensityMode.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (suppressResponsiveSpinnerCallbacks) return
+                val density = DashboardLayoutConfig.VALID_DENSITY_MODES.getOrElse(position) { "auto" }
+                if (appState.layoutStore.getLayout().densityMode != density) {
+                    appState.layoutStore.setDensityMode(density)
                 }
             }
 
@@ -543,12 +573,12 @@ class MainActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.btnResetLayout).setOnClickListener {
             editingWidgetId = null
             tvWidgetFormTitle.text = "Kachel konfigurieren / neu anlegen"
-            layoutStore.resetToDefault()
+            appState.layoutStore.resetToDefault()
         }
 
         findViewById<MaterialButton>(R.id.btnAddWidget).setOnClickListener {
             val w = readWidgetFromForm(newId = true)
-            layoutStore.addWidget(w)
+            appState.layoutStore.addWidget(w)
             editingWidgetId = null
             tvWidgetFormTitle.text = "Kachel konfigurieren / neu anlegen"
             Toast.makeText(this, "Kachel '${w.title}' hinzugefügt", Toast.LENGTH_SHORT).show()
@@ -561,7 +591,7 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val updated = readWidgetFromForm(newId = false).copy(id = id)
-            layoutStore.updateWidget(updated)
+            appState.layoutStore.updateWidget(updated)
             editingWidgetId = null
             tvWidgetFormTitle.text = "Kachel konfigurieren / neu anlegen"
             Toast.makeText(this, "Kachel '${updated.title}' gespeichert", Toast.LENGTH_SHORT).show()
@@ -570,7 +600,7 @@ class MainActivity : AppCompatActivity() {
         // Scripts listeners
         spScripts.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                val list = scriptManager.listScripts()
+                val list = appState.scriptManager.listScripts()
                 if (position in list.indices) {
                     loadScriptIntoForm(list[position])
                 }
@@ -595,7 +625,7 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<MaterialButton>(R.id.btnDeleteScript).setOnClickListener {
             val id = editingScriptId
-            if (id != null && scriptManager.deleteScript(id)) {
+            if (id != null && appState.scriptManager.deleteScript(id)) {
                 editingScriptId = null
                 Toast.makeText(this, "Skript gelöscht", Toast.LENGTH_SHORT).show()
             }
@@ -605,8 +635,8 @@ class MainActivity : AppCompatActivity() {
             val scriptToRun = saveCurrentScriptFromForm()
             tvScriptStatus.text = "Führe '${scriptToRun.name}' aus..."
             tvScriptStatus.setTextColor(getColor(R.color.accent_blue))
-            bgExecutor.execute {
-                val res = scriptManager.execute(scriptToRun, sourceEvent = "button")
+            appState.bgExecutor.execute {
+                val res = appState.scriptManager.execute(scriptToRun, sourceEvent = "button")
                 runOnUiThread {
                     val ok = res.exitCode == 0
                     tvScriptStatus.text = "Letzter Lauf (${res.executedAt}): RC=${res.exitCode} [${if (ok) "OK" else "FEHLER"}]"
@@ -620,8 +650,8 @@ class MainActivity : AppCompatActivity() {
             val host = etHost.text.toString().trim().ifEmpty { null }
             val port = etPort.text.toString().toIntOrNull() ?: 8009
             tvDiagResult.text = "Diagnose läuft..."
-            bgExecutor.execute {
-                val rc = diagnostics.runSequentialChecks(host, port)
+            appState.bgExecutor.execute {
+                val rc = appState.diagnostics.runSequentialChecks(host, port)
                 runOnUiThread {
                     tvDiagResult.text = "Letzter Rückgabewert: RC=$rc (${if (rc == 0) "OK" else "FEHLER"})"
                     tvDiagResult.setTextColor(
@@ -632,20 +662,52 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun syncServerUi(running: Boolean, url: String) {
+        if (running) {
+            btnToggleServer.text = "DashHub stoppen"
+            tvServerUrl.text = url
+        } else {
+            btnToggleServer.text = "DashHub starten"
+            tvServerUrl.text = "Server gestoppt"
+        }
+    }
+
+    private fun syncConnectionUi(connected: Boolean, host: String) {
+        if (connected) {
+            tvConnStatus.text = "Verbunden ($host)"
+            tvConnStatus.setTextColor(getColor(R.color.status_ok))
+        } else {
+            tvConnStatus.text = "Nicht verbunden"
+            tvConnStatus.setTextColor(getColor(R.color.text_muted))
+        }
+    }
+
     // ---- Editor Helpers -----------------------------------------------------
 
     private fun renderEditorWidgetList(cfg: DashboardLayoutConfig) {
+        val profile = currentResponsiveProfile(cfg)
         tvLayoutRev.text = "Rev ${cfg.revision} · ${cfg.widgets.size} Kacheln"
-        suppressColumnCallback = true
-        spGridColumns.setSelection((cfg.columns - 2).coerceIn(0, 2))
-        suppressColumnCallback = false
+        tvResponsiveStatus.text = profile.summaryLabel()
+        tvSubtitle.text = profile.summaryLabel()
+
+        suppressResponsiveSpinnerCallbacks = true
+        spPortraitColumns.setSelection((cfg.portraitColumns - 1).coerceIn(0, 2))
+        spGridColumns.setSelection((cfg.landscapeColumns - 2).coerceIn(0, 2))
+        spOrientationMode.setSelection(
+            DashboardLayoutConfig.VALID_ORIENTATION_MODES.indexOf(cfg.orientationMode).coerceAtLeast(0),
+        )
+        spDensityMode.setSelection(
+            DashboardLayoutConfig.VALID_DENSITY_MODES.indexOf(cfg.densityMode).coerceAtLeast(0),
+        )
+        suppressResponsiveSpinnerCallbacks = false
 
         llWidgetList.removeAllViews()
         val density = resources.displayMetrics.density
-        val pad = (8 * density).toInt()
-        val gap = (6 * density).toInt()
+        val pad = ((profile.cardPaddingDp * 0.6f).toInt().coerceAtLeast(6) * density).toInt()
+        val gap = ((profile.gridGapDp * 0.5f).toInt().coerceAtLeast(4) * density).toInt()
 
         cfg.widgets.forEachIndexed { idx, widget ->
+            val clampedSpan = profile.clampColSpan(widget.colSpan)
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -657,7 +719,6 @@ class MainActivity : AppCompatActivity() {
                 ).apply { bottomMargin = gap }
             }
 
-            // Color bar indicator
             val colorStrip = View(this).apply {
                 layoutParams = LinearLayout.LayoutParams((4 * density).toInt(), (32 * density).toInt()).apply {
                     marginEnd = pad
@@ -669,7 +730,12 @@ class MainActivity : AppCompatActivity() {
             val label = TextView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 val statusTag = if (widget.enabled) "" else " [AUS]"
-                text = "${idx + 1}. ${widget.title}$statusTag\n[${widget.type}] · Breite ${widget.colSpan}"
+                val spanInfo = if (clampedSpan != widget.colSpan) {
+                    "Breite ${widget.colSpan}→$clampedSpan"
+                } else {
+                    "Breite $clampedSpan"
+                }
+                text = "${idx + 1}. ${widget.title}$statusTag\n[${widget.type}] · $spanInfo"
                 setTextColor(getColor(if (widget.enabled) R.color.text_primary else R.color.text_muted))
                 textSize = 12f
             }
@@ -692,12 +758,12 @@ class MainActivity : AppCompatActivity() {
                     setOnClickListener { onClick() }
                 }
 
-            row.addView(smallBtn("▲", getColor(R.color.text_primary)) { layoutStore.moveWidget(widget.id, -1) })
-            row.addView(smallBtn("▼", getColor(R.color.text_primary)) { layoutStore.moveWidget(widget.id, +1) })
+            row.addView(smallBtn("▲", getColor(R.color.text_primary)) { appState.layoutStore.moveWidget(widget.id, -1) })
+            row.addView(smallBtn("▼", getColor(R.color.text_primary)) { appState.layoutStore.moveWidget(widget.id, +1) })
             row.addView(smallBtn("✎", getColor(R.color.accent_blue)) { loadWidgetIntoForm(widget) })
             row.addView(smallBtn("✕", getColor(R.color.status_err)) {
                 if (editingWidgetId == widget.id) editingWidgetId = null
-                layoutStore.removeWidget(widget.id)
+                appState.layoutStore.removeWidget(widget.id)
             })
 
             llWidgetList.addView(row)
@@ -717,7 +783,7 @@ class MainActivity : AppCompatActivity() {
         cbWidgetEnabled.isChecked = widget.enabled
         etWidgetUrl.setText(widget.url)
 
-        val scripts = scriptManager.listScripts()
+        val scripts = appState.scriptManager.listScripts()
         val scriptIdx = scripts.indexOfFirst { it.id == widget.scriptId }
         spWidgetScript.setSelection(if (scriptIdx >= 0) scriptIdx + 1 else 0)
     }
@@ -726,7 +792,7 @@ class MainActivity : AppCompatActivity() {
         val type = DashboardWidget.VALID_TYPES.getOrElse(spWidgetType.selectedItemPosition) { "note" }
         val span = (spWidgetSpan.selectedItemPosition + 1).coerceIn(1, 3)
         val color = accentColors.getOrElse(spWidgetColor.selectedItemPosition) { accentColors.first() }.first
-        val scripts = scriptManager.listScripts()
+        val scripts = appState.scriptManager.listScripts()
         val scriptPos = spWidgetScript.selectedItemPosition - 1
         val linkedScriptId = if (scriptPos in scripts.indices) scripts[scriptPos].id else ""
 
@@ -786,7 +852,7 @@ class MainActivity : AppCompatActivity() {
     private fun saveCurrentScriptFromForm(): UserScript {
         val type = UserScript.VALID_TYPES.getOrElse(spScriptType.selectedItemPosition) { "macro" }
         val trigger = UserScript.VALID_TRIGGERS.getOrElse(spScriptTrigger.selectedItemPosition) { "manual" }
-        val existing = editingScriptId?.let { scriptManager.getScript(it) }
+        val existing = editingScriptId?.let { appState.scriptManager.getScript(it) }
         val draft = UserScript(
             id = existing?.id ?: "s-${UUID.randomUUID().toString().take(8)}",
             name = etScriptName.text.toString().trim().ifEmpty { "Benutzer-Skript" },
@@ -797,17 +863,17 @@ class MainActivity : AppCompatActivity() {
             lastRunAt = existing?.lastRunAt.orEmpty(),
             lastExitCode = existing?.lastExitCode,
         )
-        val saved = scriptManager.saveScript(draft)
+        val saved = appState.scriptManager.saveScript(draft)
         editingScriptId = saved.id
         return saved
     }
 
-    // ---- Updater, Stats, Log & Lifecycle ------------------------------------
+    // ---- Updater, Log & Lifecycle -------------------------------------------
 
     private fun runUpdateCheck() {
         tvUpdateBadge.text = "Prüfe..."
-        bgExecutor.execute {
-            val res = updater.checkForUpdates()
+        appState.bgExecutor.execute {
+            val res = appState.updater.checkForUpdates()
             latestApkUrl = res.apkDownloadUrl
             runOnUiThread {
                 tvRemoteCommit.text = if (res.remoteSha.isNotEmpty()) {
@@ -828,42 +894,18 @@ class MainActivity : AppCompatActivity() {
     private fun onDownloadOrOpenUpdate() {
         val apkUrl = latestApkUrl
         if (!apkUrl.isNullOrBlank()) {
-            bgExecutor.execute {
+            appState.bgExecutor.execute {
                 try {
-                    updater.downloadAndPromptInstall(this, apkUrl)
+                    appState.updater.downloadAndPromptInstall(this, apkUrl)
                 } catch (e: Exception) {
-                    logStore.log("APK-Download fehlgeschlagen: ${e.message}", "ERROR", "UPDATER")
+                    appState.logStore.log("APK-Download fehlgeschlagen: ${e.message}", "ERROR", "UPDATER")
                 }
             }
         } else {
             val repoUrl = "https://github.com/${BuildConfig.REPO_OWNER}/${BuildConfig.REPO_NAME}/releases"
-            logStore.log("Öffne Releases-Seite: $repoUrl", "INFO", "UPDATER")
+            appState.logStore.log("Öffne Releases-Seite: $repoUrl", "INFO", "UPDATER")
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(repoUrl)))
         }
-    }
-
-    private fun buildAndroidStats(): JSONObject {
-        val now = Date()
-        val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.GERMANY)
-        val dateFmt = SimpleDateFormat("EEEE, dd.MM.yyyy", Locale.GERMANY)
-        val rt = Runtime.getRuntime()
-        val usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024)
-        val maxMb = rt.maxMemory() / (1024 * 1024)
-
-        val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-        val batteryPct = if (level >= 0 && scale > 0) (level * 100) / scale else null
-
-        return JSONObject()
-            .put("hostname", "${Build.MANUFACTURER} ${Build.MODEL}")
-            .put("os", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-            .put("time", timeFmt.format(now))
-            .put("date", dateFmt.format(now))
-            .put("ram_used_mb", usedMb)
-            .put("ram_total_mb", maxMb)
-            .put("lan_ip", DashHubHttpServer.detectLanIpv4())
-            .put("battery_percent", batteryPct)
     }
 
     private fun appendLogLine(line: String) {
@@ -878,7 +920,7 @@ class MainActivity : AppCompatActivity() {
         etDashTitle.setText(prefs.getString("dash_title", "Nest Hub DashHub"))
         etDashPort.setText(prefs.getInt("dash_port", 8765).toString())
         etDashIframe.setText(prefs.getString("dash_iframe", ""))
-        etCastUrl.setText(prefs.getString("cast_url", dashHubServer.lanUrl))
+        etCastUrl.setText(prefs.getString("cast_url", appState.dashHubServer.lanUrl))
         cbKeepAlive.isChecked = prefs.getBoolean("keep_alive", true)
         etKeepAliveSec.setText(prefs.getInt("keep_alive_sec", 480).toString())
         cbAutoUpdate.isChecked = prefs.getBoolean("auto_update", true)
@@ -900,13 +942,27 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         savePreferences()
-        logStore.removeListener(logListener)
-        layoutStore.removeListener(layoutListener)
-        scriptManager.removeListener(scriptsListener)
-        discoveryManager.stopDiscovery()
-        castClient.disconnect()
-        dashHubServer.stop()
-        bgExecutor.shutdownNow()
+        val profile = currentResponsiveProfile(appState.layoutStore.getLayout())
+        appState.layoutStore.saveUiViewState(profile.orientation, activeTabIndex)
+        appState.logStore.removeListener(logListener)
+        appState.layoutStore.removeListener(layoutListener)
+        appState.scriptManager.removeListener(scriptsListener)
+        appState.uiCallbacks = null
+
+        // Only tear down Cast/DashHub services on real app exit — keep alive across Portrait/Landscape rotation!
+        if (!isChangingConfigurations && isFinishing) {
+            appState.discoveryManager.stopDiscovery()
+            appState.castClient.disconnect()
+            appState.dashHubServer.stop()
+            appState.startupInitialized.set(false)
+        }
         super.onDestroy()
+    }
+
+    companion object {
+        private const val KEY_ACTIVE_TAB = "active_tab"
+        private const val KEY_EDIT_WIDGET_ID = "edit_widget_id"
+        private const val KEY_EDIT_SCRIPT_ID = "edit_script_id"
+        private const val KEY_SCROLL_Y = "scroll_y"
     }
 }
