@@ -189,15 +189,16 @@ class MainActivity : AppCompatActivity() {
     private var previewLoaded = false
 
     private val navTitles = listOf(
-        "Launcher & Player",
+        "Dual-Launcher",
         "Preview",
-        "Editor",
+        "Presets & Editor",
         "Smart Home & KI",
         "Backup",
         "Skripte",
         "Diagnose",
         "Update",
         "Handbuch",
+        "App-Drawer",
     )
 
     private val navMenuIds = listOf(
@@ -210,7 +211,65 @@ class MainActivity : AppCompatActivity() {
         R.id.nav_diagnostics,
         R.id.nav_update,
         R.id.nav_manual,
+        R.id.nav_app_drawer,
     )
+
+    private val pickBackupDirLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            val resolvedDir = resolveTreeUriToWritableDir(uri)
+            etBackupDir.setText(resolvedDir.absolutePath)
+            appState.logStore.log("Backup-Ordner über File-Picker gewählt: ${resolvedDir.absolutePath}", "INFO", "BACKUP")
+            toast("Backup-Ordner gesetzt: ${resolvedDir.name}")
+            refreshBackupList()
+        }
+    }
+
+    private val pickBackupImageLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val cached = copyUriToCacheFile(uri, "custom_os.img")
+            if (cached != null) {
+                val port = etDashPort.text.toString().toIntOrNull() ?: 8765
+                val baseUrl = if (appState.dashHubServer.isRunning) appState.dashHubServer.lanUrl else appState.dashHubServer.start(port)
+                val token = appState.registerPickedLocalFile(cached)
+                val localUrl = "${baseUrl.trimEnd('/')}/local-media/$token"
+                etBackupImageUrl.setText(localUrl)
+                appState.logStore.log("Image-Datei über File-Picker geladen: ${cached.name} -> $localUrl", "INFO", "BACKUP")
+                toast("Datei gewählt: ${cached.name}")
+            }
+        }
+    }
+
+    private val pickMediaFileLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val cached = copyUriToCacheFile(uri, "media_stream")
+            if (cached != null) {
+                val port = etDashPort.text.toString().toIntOrNull() ?: 8765
+                val baseUrl = if (appState.dashHubServer.isRunning) appState.dashHubServer.lanUrl else appState.dashHubServer.start(port)
+                syncServerUi(true, baseUrl)
+                val token = appState.registerPickedLocalFile(cached)
+                val localUrl = "${baseUrl.trimEnd('/')}/local-media/$token"
+                etMediaStreamUrl.setText(localUrl)
+                appState.logStore.log("Lokale Medien-/Bilddatei über File-Picker bereitgestellt: $localUrl", "INFO", "MEDIA")
+                toast("Lokale Datei bereit: ${cached.name}")
+            }
+        }
+    }
+
+    private val dualLauncherListener: (DualLauncherState) -> Unit = { st ->
+        runOnUiThread { syncDualLauncherUi(st) }
+    }
 
     private val accentColors = listOf(
         "#58A6FF" to "Blau (#58A6FF)",
@@ -277,9 +336,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupListeners()
+        setupV17DualLauncherAndExtras()
+        runCatching { startService(Intent(this, DualLauncherService::class.java)) }
         svLandscapeNavRail?.visibility = if (landscapeRailVisible) View.VISIBLE else View.GONE
 
-        selectView(activeTabIndex.coerceIn(0, 8))
+        selectView(activeTabIndex.coerceIn(0, 9))
         updateContextHelpUi()
         renderManualContent("")
         renderPermissionsStatus()
@@ -294,6 +355,7 @@ class MainActivity : AppCompatActivity() {
         appState.layoutStore.addListener(layoutListener)
         appState.scriptManager.addListener(scriptsListener)
         appState.smartHomeManager.addListener(iotListener)
+        appState.dualLauncherManager.addListener(dualLauncherListener)
 
         renderEditorWidgetList(savedLayout)
         refreshScriptSpinners(appState.scriptManager.listScripts())
@@ -489,6 +551,7 @@ class MainActivity : AppCompatActivity() {
             findViewById(R.id.tabDiagnostics),
             findViewById(R.id.tabUpdate),
             findViewById(R.id.tabManual),
+            findViewById(R.id.tabAppDrawer),
         )
         navTitles.forEach { title ->
             tabLayout.addTab(tabLayout.newTab().setText(title))
@@ -558,6 +621,10 @@ class MainActivity : AppCompatActivity() {
 
         when (safeIdx) {
             HelpGuideCatalog.VIEW_PREVIEW -> ensureAndLoadLandscapePreview(forceReload = !previewLoaded)
+            HelpGuideCatalog.VIEW_EDITOR -> {
+                refreshPresetSpinner()
+                refreshEditorIotSpinner()
+            }
             HelpGuideCatalog.VIEW_BACKUP -> {
                 if (etBackupHost.text.isNullOrBlank() && !etHost.text.isNullOrBlank()) {
                     etBackupHost.setText(etHost.text.toString().trim())
@@ -566,6 +633,7 @@ class MainActivity : AppCompatActivity() {
             }
             HelpGuideCatalog.VIEW_DIAGNOSTICS -> renderPermissionsStatus()
             HelpGuideCatalog.VIEW_MANUAL -> renderManualContent(etManualFilter.text.toString())
+            HelpGuideCatalog.VIEW_APP_DRAWER -> renderAppDrawerGrid()
         }
 
         updateContextHelpUi()
@@ -2144,6 +2212,592 @@ class MainActivity : AppCompatActivity() {
             .apply()
     }
 
+    // ---- v1.7.0: Dual-Launcher, Software-Home-Bar, App-Drawer, Presets, File-Picker & Context Tips ----
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            appState.logStore.log("System-Home-Taste erkannt -> öffne Dual-Launcher-Wechsler.", "INFO", "LAUNCHER")
+            showLauncherChooserDialog()
+        }
+    }
+
+    private fun setupV17DualLauncherAndExtras() {
+        // Software Navigation Bar (Zurück · ● Home · ■ App-Drawer)
+        findViewById<MaterialButton>(R.id.btnSoftBack).setOnClickListener {
+            if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                drawerLayout.closeDrawer(GravityCompat.START)
+            } else if (activeTabIndex != HelpGuideCatalog.VIEW_SOFTWARE) {
+                selectView(HelpGuideCatalog.VIEW_SOFTWARE)
+            } else {
+                showLauncherChooserDialog()
+            }
+        }
+        findViewById<MaterialButton>(R.id.btnSoftHome).setOnClickListener {
+            showLauncherChooserDialog()
+        }
+        findViewById<MaterialButton>(R.id.btnSoftRecents).setOnClickListener {
+            selectView(HelpGuideCatalog.VIEW_APP_DRAWER)
+        }
+
+        // Dual-Launcher Controls in tabSoftware
+        val spDefaultLauncher = findViewById<Spinner>(R.id.spDefaultLauncher)
+        val spLauncherTimeout = findViewById<Spinner>(R.id.spLauncherTimeout)
+        val cbSystemHomeHook = findViewById<CheckBox>(R.id.cbSystemHomeHook)
+
+        val defaultLabels = listOf(
+            "Standard: Immer fragen",
+            "Standard: Nest Hub Custom OS",
+            "Standard: Nest Hub Original",
+        )
+        val defaultValues = listOf(
+            DualLauncherState.DEFAULT_ASK,
+            DualLauncherState.DEFAULT_CUSTOM_OS,
+            DualLauncherState.DEFAULT_ORIGINAL,
+        )
+        spDefaultLauncher.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, defaultLabels)
+
+        val timeoutLabels = listOf("Direkt (0s)", "Timeout: 3s", "Timeout: 5s", "Timeout: 10s")
+        val timeoutValues = listOf(0, 3, 5, 10)
+        spLauncherTimeout.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, timeoutLabels)
+
+        val curState = appState.dualLauncherManager.getState()
+        spDefaultLauncher.setSelection(defaultValues.indexOf(curState.defaultLauncher).coerceAtLeast(0))
+        spLauncherTimeout.setSelection(timeoutValues.indexOf(curState.chooserTimeoutSeconds).let { if (it < 0) 2 else it })
+        cbSystemHomeHook.isChecked = curState.systemHomeHookEnabled
+        syncDualLauncherUi(curState)
+
+        spDefaultLauncher.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val chosen = defaultValues.getOrElse(position) { DualLauncherState.DEFAULT_ASK }
+                if (appState.dualLauncherManager.getState().defaultLauncher != chosen) {
+                    appState.dualLauncherManager.updateSettings(defaultLauncher = chosen)
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        spLauncherTimeout.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val sec = timeoutValues.getOrElse(position) { 5 }
+                if (appState.dualLauncherManager.getState().chooserTimeoutSeconds != sec) {
+                    appState.dualLauncherManager.updateSettings(chooserTimeoutSeconds = sec)
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        cbSystemHomeHook.setOnCheckedChangeListener { _, isChecked ->
+            appState.dualLauncherManager.applySystemHomeAliasState(this, isChecked)
+        }
+
+        findViewById<MaterialButton>(R.id.btnOpenLauncherChooser).setOnClickListener {
+            showLauncherChooserDialog()
+        }
+        findViewById<MaterialButton>(R.id.btnSwitchToOriginal).setOnClickListener {
+            executeDualLauncherSwitch(DualLauncherState.MODE_ORIGINAL, "Schnell-Button Original", launchExternalHome = false)
+        }
+        findViewById<MaterialButton>(R.id.btnSwitchToCustomOs).setOnClickListener {
+            executeDualLauncherSwitch(DualLauncherState.MODE_CUSTOM_OS, "Schnell-Button Custom OS", launchExternalHome = false)
+        }
+
+        // Native File Pickers (SAF OpenDocumentTree & OpenDocument)
+        findViewById<MaterialButton>(R.id.btnPickBackupDir).setOnClickListener {
+            runCatching { pickBackupDirLauncher.launch(null) }
+                .onFailure { toast("Dateiauswahl nicht verfügbar: ${it.message}") }
+        }
+        findViewById<MaterialButton>(R.id.btnPickImageFile).setOnClickListener {
+            runCatching { pickBackupImageLauncher.launch(arrayOf("*/*")) }
+                .onFailure { toast("Dateiauswahl nicht verfügbar: ${it.message}") }
+        }
+        findViewById<MaterialButton>(R.id.btnPickMediaFile).setOnClickListener {
+            runCatching { pickMediaFileLauncher.launch(arrayOf("audio/*", "video/*", "image/*", "*/*")) }
+                .onFailure { toast("Dateiauswahl nicht verfügbar: ${it.message}") }
+        }
+
+        // Preset-Editor in tabEditor
+        val spPresetScheme = findViewById<Spinner>(R.id.spPresetScheme)
+        val schemes = listOf("dark_blue", "emerald", "purple_ai", "amber_warm")
+        spPresetScheme.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, schemes)
+        refreshPresetSpinner()
+
+        findViewById<MaterialButton>(R.id.btnSavePreset).setOnClickListener {
+            val etPresetName = findViewById<EditText>(R.id.etPresetName)
+            val name = etPresetName.text.toString().trim()
+            if (name.isEmpty()) {
+                toast("Bitte einen Preset-Namen eingeben.")
+                return@setOnClickListener
+            }
+            val scheme = schemes.getOrElse(spPresetScheme.selectedItemPosition) { "dark_blue" }
+            val saved = appState.presetManager.saveCurrentAsPreset(name = name, colorScheme = scheme)
+            etPresetName.setText("")
+            refreshPresetSpinner(selectId = saved.id)
+            toast("Preset '${saved.name}' gespeichert.")
+        }
+        findViewById<MaterialButton>(R.id.btnLoadPreset).setOnClickListener {
+            val presets = appState.presetManager.listPresets()
+            val idx = findViewById<Spinner>(R.id.spPresetList).selectedItemPosition
+            val chosen = presets.getOrNull(idx) ?: return@setOnClickListener
+            appState.presetManager.loadPreset(chosen.id)
+            previewLoaded = false
+            toast("Preset '${chosen.name}' geladen & live synchronisiert.")
+        }
+        findViewById<MaterialButton>(R.id.btnRenamePreset).setOnClickListener {
+            val presets = appState.presetManager.listPresets()
+            val idx = findViewById<Spinner>(R.id.spPresetList).selectedItemPosition
+            val chosen = presets.getOrNull(idx) ?: return@setOnClickListener
+            promptRenamePreset(chosen)
+        }
+        findViewById<MaterialButton>(R.id.btnDeletePreset).setOnClickListener {
+            val presets = appState.presetManager.listPresets()
+            val idx = findViewById<Spinner>(R.id.spPresetList).selectedItemPosition
+            val chosen = presets.getOrNull(idx) ?: return@setOnClickListener
+            if (appState.presetManager.deletePreset(chosen.id)) {
+                refreshPresetSpinner()
+                toast("Preset '${chosen.name}' gelöscht.")
+            }
+        }
+
+        // Smart-Home (Tuya & eWeLink) Direct Tile-Editor Integration
+        refreshEditorIotSpinner()
+        findViewById<MaterialButton>(R.id.btnEditorIotScan).setOnClickListener {
+            toast("Suche lokale Tuya/eWeLink/SSDP Smart-Home-Geräte...")
+            appState.bgExecutor.execute {
+                val found = appState.smartHomeManager.discoverLanDevices()
+                runOnUiThread {
+                    refreshEditorIotSpinner()
+                    toast("IoT-Suche abgeschlossen: ${found.size} Gerät(e) erkannt.")
+                }
+            }
+        }
+        findViewById<MaterialButton>(R.id.btnEditorAddIotSwitch).setOnClickListener {
+            addQuickIotTileFromEditor("switch")
+        }
+        findViewById<MaterialButton>(R.id.btnEditorAddIotDimmer).setOnClickListener {
+            addQuickIotTileFromEditor("dimmer")
+        }
+        findViewById<MaterialButton>(R.id.btnEditorAddIotThermo).setOnClickListener {
+            addQuickIotTileFromEditor("thermostat")
+        }
+
+        // App-Drawer Controls (VIEW_APP_DRAWER)
+        val etAppSearch = findViewById<EditText>(R.id.etAppDrawerSearch)
+        etAppSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                renderAppDrawerGrid()
+            }
+        })
+        findViewById<CheckBox>(R.id.cbAppDrawerSystem).setOnCheckedChangeListener { _, _ ->
+            renderAppDrawerGrid()
+        }
+        findViewById<MaterialButton>(R.id.btnAppDrawerRefresh).setOnClickListener {
+            renderAppDrawerGrid()
+            toast("App-Liste aktualisiert.")
+        }
+
+        // Contextual Info-Icon Buttons (ⓘ) -> Offline Manual Tooltips & Copyable Code Snippets
+        findViewById<MaterialButton>(R.id.btnInfoDualLauncher).setOnClickListener {
+            showContextualHelpTip("dual_launcher")
+        }
+        findViewById<MaterialButton>(R.id.btnInfoPresets).setOnClickListener {
+            showContextualHelpTip("preset_editor")
+        }
+        findViewById<MaterialButton>(R.id.btnInfoEditorIot).setOnClickListener {
+            showContextualHelpTip("smarthome_tile")
+        }
+        findViewById<MaterialButton>(R.id.btnInfoFilePicker).setOnClickListener {
+            showContextualHelpTip("file_picker")
+        }
+        findViewById<MaterialButton>(R.id.btnInfoAppDrawer).setOnClickListener {
+            showContextualHelpTip("app_drawer")
+        }
+    }
+
+    private fun syncDualLauncherUi(state: DualLauncherState) {
+        val tv = findViewById<TextView>(R.id.tvDualLauncherStatus)
+        if (state.activeMode == DualLauncherState.MODE_ORIGINAL) {
+            tv.text = "Original · #${state.switchCount}"
+            tv.setTextColor(getColor(R.color.accent_yellow))
+        } else {
+            tv.text = "Custom OS · #${state.switchCount}"
+            tv.setTextColor(getColor(R.color.accent_green))
+        }
+    }
+
+    private fun executeDualLauncherSwitch(mode: String, reason: String, launchExternalHome: Boolean) {
+        appState.bgExecutor.execute {
+            val next = appState.dualLauncherManager.switchMode(mode, reason)
+            runOnUiThread {
+                syncDualLauncherUi(next)
+                toast(
+                    if (mode == DualLauncherState.MODE_ORIGINAL) {
+                        "Gewechselt zu: Nest Hub Original"
+                    } else {
+                        "Gewechselt zu: Nest Hub Custom OS"
+                    },
+                )
+                if (launchExternalHome && mode == DualLauncherState.MODE_ORIGINAL) {
+                    appState.dualLauncherManager.openExternalHomeLauncher(this)
+                }
+            }
+        }
+    }
+
+    private fun showLauncherChooserDialog() {
+        val state = appState.dualLauncherManager.getState()
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var countdownRunnable: Runnable? = null
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(getColor(R.color.panel_dark))
+            setPadding(pad, pad, pad, pad)
+        }
+
+        val tvTitle = TextView(this).apply {
+            text = "● Launcher-Auswahl (Dual-Launcher)"
+            setTextColor(getColor(R.color.accent_blue))
+            textSize = 16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val tvSub = TextView(this).apply {
+            text = "Aktiver Modus: ${if (state.activeMode == DualLauncherState.MODE_ORIGINAL) "Nest Hub Original" else "Nest Hub Custom OS"}\nNahtloser Wechsel ohne App-Neustart:"
+            setTextColor(getColor(R.color.text_muted))
+            textSize = 12f
+            setPadding(0, (6 * density).toInt(), 0, (10 * density).toInt())
+        }
+        val tvCountdown = TextView(this).apply {
+            setTextColor(getColor(R.color.accent_yellow))
+            textSize = 12f
+            setPadding(0, 0, 0, (8 * density).toInt())
+            visibility = View.GONE
+        }
+
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setView(root)
+            .create()
+
+        val btnCustomOs = MaterialButton(this).apply {
+            text = "🚀 Nest Hub Custom OS (DashHub & Widgets)"
+            setOnClickListener {
+                countdownRunnable?.let { handler.removeCallbacks(it) }
+                dialog.dismiss()
+                executeDualLauncherSwitch(DualLauncherState.MODE_CUSTOM_OS, "Home-Dialog", launchExternalHome = false)
+            }
+        }
+        val btnOriginal = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "🏠 Nest Hub Original (Google Oberfläche)"
+            setOnClickListener {
+                countdownRunnable?.let { handler.removeCallbacks(it) }
+                dialog.dismiss()
+                executeDualLauncherSwitch(DualLauncherState.MODE_ORIGINAL, "Home-Dialog", launchExternalHome = false)
+            }
+        }
+        val btnStockAndroid = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "📱 Android System-Home-Launcher öffnen"
+            textSize = 11f
+            setOnClickListener {
+                countdownRunnable?.let { handler.removeCallbacks(it) }
+                dialog.dismiss()
+                executeDualLauncherSwitch(DualLauncherState.MODE_ORIGINAL, "Home-Dialog + Android", launchExternalHome = true)
+            }
+        }
+        val btnCancel = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Abbrechen"
+            setTextColor(getColor(R.color.text_muted))
+            setOnClickListener {
+                countdownRunnable?.let { handler.removeCallbacks(it) }
+                dialog.dismiss()
+            }
+        }
+
+        root.addView(tvTitle)
+        root.addView(tvSub)
+        root.addView(tvCountdown)
+        root.addView(btnCustomOs)
+        root.addView(btnOriginal)
+        root.addView(btnStockAndroid)
+        root.addView(btnCancel)
+
+        // Optional Auto-Select Countdown when a Default Launcher + Timeout > 0 is configured
+        if (state.defaultLauncher != DualLauncherState.DEFAULT_ASK && state.chooserTimeoutSeconds > 0) {
+            var remaining = state.chooserTimeoutSeconds
+            val targetLabel = if (state.defaultLauncher == DualLauncherState.DEFAULT_ORIGINAL) "Nest Hub Original" else "Nest Hub Custom OS"
+            tvCountdown.visibility = View.VISIBLE
+            countdownRunnable = object : Runnable {
+                override fun run() {
+                    if (!dialog.isShowing) return
+                    if (remaining <= 0) {
+                        dialog.dismiss()
+                        executeDualLauncherSwitch(state.defaultLauncher, "Standard-Timeout", launchExternalHome = false)
+                    } else {
+                        tvCountdown.text = "Automatische Wahl '$targetLabel' in ${remaining}s (antippen zum Ändern)..."
+                        remaining--
+                        handler.postDelayed(this, 1000L)
+                    }
+                }
+            }
+            dialog.setOnDismissListener { countdownRunnable?.let { handler.removeCallbacks(it) } }
+            handler.post(countdownRunnable!!)
+        }
+
+        dialog.show()
+    }
+
+    private fun refreshPresetSpinner(selectId: String? = null) {
+        val sp = findViewById<Spinner>(R.id.spPresetList)
+        val presets = appState.presetManager.listPresets()
+        val labels = presets.map { "${it.name} (${it.layout.widgets.size} Kacheln · ${it.colorScheme})" }
+        sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+        if (selectId != null) {
+            val idx = presets.indexOfFirst { it.id == selectId }
+            if (idx >= 0) sp.setSelection(idx)
+        }
+    }
+
+    private fun promptRenamePreset(preset: DashboardLayoutPreset) {
+        val input = EditText(this).apply {
+            setText(preset.name)
+            setTextColor(getColor(R.color.text_primary))
+            setBackgroundColor(getColor(R.color.surface_dark))
+            setPadding(24, 16, 24, 16)
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Preset umbenennen")
+            .setView(input)
+            .setPositiveButton("Speichern") { _, _ ->
+                val nextName = input.text.toString().trim()
+                if (nextName.isNotEmpty()) {
+                    appState.presetManager.renamePreset(preset.id, nextName)
+                    refreshPresetSpinner(selectId = preset.id)
+                    toast("Preset umbenannt in '$nextName'.")
+                }
+            }
+            .setNegativeButton("Abbrechen", null)
+            .show()
+    }
+
+    private fun refreshEditorIotSpinner() {
+        val sp = findViewById<Spinner>(R.id.spEditorIotDevices)
+        val devices = appState.smartHomeManager.listDevices()
+        val labels = if (devices.isEmpty()) {
+            listOf("Noch keine Tuya/eWeLink-Geräte (🔍 Suchen oder Tab Smart Home)")
+        } else {
+            devices.map { "${it.name} [${it.provider} · ${it.deviceType}]" }
+        }
+        sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+    }
+
+    private fun addQuickIotTileFromEditor(preferredType: String) {
+        val devices = appState.smartHomeManager.listDevices()
+        val sp = findViewById<Spinner>(R.id.spEditorIotDevices)
+        val selected = devices.getOrNull(sp.selectedItemPosition)
+        val targetDevice = selected ?: appState.smartHomeManager.saveDevice(
+            SmartHomeDevice(
+                id = "iot-${UUID.randomUUID().toString().take(8)}",
+                name = when (preferredType) {
+                    "dimmer" -> "eWeLink / Tuya Dimmer"
+                    "thermostat" -> "Tuya Thermostat"
+                    else -> "eWeLink / Tuya Schalter"
+                },
+                provider = if (preferredType == "thermostat") "tuya_cloud" else "ewelink_diy",
+                deviceType = preferredType,
+                host = "192.168.178.40:8081",
+            ),
+        )
+        val icon = when (preferredType) {
+            "dimmer" -> "💡"
+            "thermostat" -> "🌡️"
+            else -> "🔌"
+        }
+        val activePage = appState.layoutStore.getLayout().activePage
+        appState.layoutStore.addWidget(
+            DashboardWidget(
+                id = "w-${UUID.randomUUID().toString().take(8)}",
+                type = "iot_device",
+                title = targetDevice.name,
+                subtitle = "${targetDevice.provider} · ${preferredType}",
+                accentColor = "#3FB950",
+                colSpan = 1,
+                rowSpan = 1,
+                page = activePage,
+                shape = "rounded",
+                borderStyle = "glass",
+                icon = icon,
+                targetId = targetDevice.id,
+            ),
+        )
+        refreshEditorIotSpinner()
+        toast("Smart-Home Kachel '${targetDevice.name}' hinzugefügt!")
+    }
+
+    private fun renderAppDrawerGrid() {
+        val grid = findViewById<android.widget.GridLayout>(R.id.glAppDrawerGrid)
+        val countTv = findViewById<TextView>(R.id.tvAppDrawerCount)
+        val query = findViewById<EditText>(R.id.etAppDrawerSearch).text.toString()
+        val includeSys = findViewById<CheckBox>(R.id.cbAppDrawerSystem).isChecked
+
+        val profile = currentResponsiveProfile(appState.layoutStore.getLayout())
+        val cols = if (profile.orientation == "landscape") 4 else 3
+        grid.columnCount = cols
+        grid.removeAllViews()
+
+        val apps = appState.appDrawerManager.queryInstalledApps(query = query, includeSystemApps = includeSys, loadIcons = true)
+        countTv.text = "${apps.size} Apps"
+
+        val density = resources.displayMetrics.density
+        val pad = (8 * density).toInt()
+        val iconPx = (40 * density).toInt()
+
+        if (apps.isEmpty()) {
+            grid.addView(
+                TextView(this).apply {
+                    text = "Keine installierten Apps für '$query' gefunden."
+                    setTextColor(getColor(R.color.text_muted))
+                    textSize = 12f
+                    setPadding(pad, pad, pad, pad)
+                },
+            )
+            return
+        }
+
+        apps.forEach { item ->
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setBackgroundColor(getColor(R.color.surface_dark))
+                setPadding(pad, pad, pad, pad)
+                layoutParams = android.widget.GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
+                    setMargins((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+                }
+                setOnClickListener {
+                    if (!appState.appDrawerManager.launchApp(item.packageName)) {
+                        toast("Konnte ${item.label} nicht starten.")
+                    }
+                }
+            }
+
+            val iv = android.widget.ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(iconPx, iconPx)
+                if (item.icon != null) {
+                    setImageDrawable(item.icon)
+                } else {
+                    setImageResource(R.mipmap.ic_launcher)
+                }
+            }
+            val tvName = TextView(this).apply {
+                text = item.label
+                setTextColor(getColor(R.color.text_primary))
+                textSize = 11f
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                setPadding(0, (4 * density).toInt(), 0, 0)
+            }
+            tile.addView(iv)
+            tile.addView(tvName)
+            grid.addView(tile)
+        }
+    }
+
+    private fun showContextualHelpTip(key: String) {
+        val tip = HelpGuideCatalog.getTip(key)
+        val density = resources.displayMetrics.density
+        val pad = (14 * density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(getColor(R.color.panel_dark))
+            setPadding(pad, pad, pad, pad)
+        }
+        container.addView(
+            TextView(this).apply {
+                text = tip.tooltip
+                setTextColor(getColor(R.color.accent_green))
+                textSize = 12.5f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            },
+        )
+        container.addView(
+            TextView(this).apply {
+                text = tip.details
+                setTextColor(getColor(R.color.text_primary))
+                textSize = 12f
+                setPadding(0, (8 * density).toInt(), 0, (10 * density).toInt())
+            },
+        )
+        container.addView(
+            TextView(this).apply {
+                text = "Code- / API-Schnipsel (Offline-Handbuch):"
+                setTextColor(getColor(R.color.accent_blue))
+                textSize = 11f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            },
+        )
+        container.addView(
+            TextView(this).apply {
+                text = tip.codeSnippet
+                setTextColor(getColor(R.color.text_primary))
+                setBackgroundColor(getColor(R.color.console_bg))
+                typeface = android.graphics.Typeface.MONOSPACE
+                textSize = 10.5f
+                setTextIsSelectable(true)
+                setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+            },
+        )
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("ⓘ ${tip.title}")
+            .setView(container)
+            .setPositiveButton("Code kopieren") { _, _ ->
+                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText(tip.title, tip.codeSnippet))
+                toast("Code-Schnipsel kopiert.")
+            }
+            .setNeutralButton("Handbuch öffnen") { _, _ ->
+                selectView(HelpGuideCatalog.VIEW_MANUAL)
+            }
+            .setNegativeButton("Schließen", null)
+            .show()
+    }
+
+    private fun copyUriToCacheFile(uri: Uri, fallbackName: String): File? {
+        return runCatching {
+            val outDir = File(cacheDir, "picked_media").apply { mkdirs() }
+            val safeName = uri.lastPathSegment
+                ?.substringAfterLast('/')
+                ?.substringAfterLast(':')
+                ?.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                ?.takeIf { it.isNotBlank() } ?: fallbackName
+            val outFile = File(outDir, "${System.currentTimeMillis()}_$safeName")
+            contentResolver.openInputStream(uri)?.use { input ->
+                outFile.outputStream().use { output -> input.copyTo(output) }
+            } ?: return null
+            outFile
+        }.getOrNull()
+    }
+
+    private fun resolveTreeUriToWritableDir(uri: Uri): File {
+        val docId = android.provider.DocumentsContract.getTreeDocumentId(uri)
+        if (docId.startsWith("primary:")) {
+            val rel = docId.removePrefix("primary:").trim('/')
+            val candidate = File(android.os.Environment.getExternalStorageDirectory(), rel)
+            if (candidate.exists() && candidate.canWrite()) return candidate
+        }
+        // Fallback into app-scoped external storage subfolder mirroring chosen folder name
+        val folderName = docId.substringAfterLast(':').substringAfterLast('/').replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "backups" }
+        return File(appState.backupDir, folderName).apply { mkdirs() }
+    }
+
+    private fun toast(msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
     override fun onDestroy() {
         fullscreenPreviewDialog?.dismiss()
         fullscreenPreviewDialog = null
@@ -2154,6 +2808,7 @@ class MainActivity : AppCompatActivity() {
         appState.layoutStore.removeListener(layoutListener)
         appState.scriptManager.removeListener(scriptsListener)
         appState.smartHomeManager.removeListener(iotListener)
+        appState.dualLauncherManager.removeListener(dualLauncherListener)
         appState.uiCallbacks = null
 
         if (!isChangingConfigurations && isFinishing) {

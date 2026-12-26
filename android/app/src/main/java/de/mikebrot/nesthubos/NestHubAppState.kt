@@ -50,6 +50,53 @@ class NestHubAppState private constructor(appContext: Context) {
         logger = logStore,
         castStatusProvider = { castClient.getStatusSnapshot() },
     )
+    val presetManager: LayoutPresetManager = LayoutPresetManager(
+        presetsFile = File(context.filesDir, "layout_presets.json"),
+        layoutStore = layoutStore,
+        logger = logStore,
+    )
+    val appDrawerManager: LocalAppDrawerManager = LocalAppDrawerManager(
+        context = context,
+        logger = logStore,
+    )
+    private val pickedLocalFiles = java.util.concurrent.ConcurrentHashMap<String, File>()
+
+    fun registerPickedLocalFile(file: File): String {
+        val token = UUID.randomUUID().toString().take(10)
+        pickedLocalFiles[token] = file
+        return token
+    }
+
+    fun resolvePickedLocalFile(token: String): File? = pickedLocalFiles[token]
+
+    private val dualLauncherBridge: DualLauncherBridge = object : DualLauncherBridge {
+        override fun activateCustomOsOnDisplay(): String {
+            val port = uiCallbacks?.getPreferredDashPort() ?: 8765
+            val url = if (dashHubServer.isRunning) dashHubServer.lanUrl else dashHubServer.start(port)
+            uiCallbacks?.onServerStateChanged(true, url)
+            return if (castClient.isConnected) {
+                castClient.castDashboardUrl(url, force = true)
+                "Custom OS live auf Nest Hub ($url)"
+            } else {
+                "Custom OS lokal aktiv ($url)"
+            }
+        }
+
+        override fun activateOriginalNestHubOnDisplay(): String {
+            return if (castClient.isConnected) {
+                castClient.stopActiveApp()
+                "DashCast beendet -> Original Nest Hub aktiv"
+            } else {
+                "Original-Launcher-Modus aktiv"
+            }
+        }
+    }
+
+    val dualLauncherManager: DualLauncherManager = DualLauncherManager(
+        stateFile = File(context.filesDir, "dual_launcher.json"),
+        logger = logStore,
+        bridge = dualLauncherBridge,
+    )
 
     @Volatile var uiCallbacks: RuntimeUiCallbacks? = null
     val startupInitialized = AtomicBoolean(false)
@@ -86,6 +133,15 @@ class NestHubAppState private constructor(appContext: Context) {
             "SCRIPT" -> {
                 val res = scriptManager.executeById(arg, sourceEvent = "ai_assistant")
                 "Skript ${res.scriptName}: RC=${res.exitCode}"
+            }
+            "LAUNCHER" -> {
+                val target = if (arg.contains("orig", ignoreCase = true)) {
+                    DualLauncherState.MODE_ORIGINAL
+                } else {
+                    DualLauncherState.MODE_CUSTOM_OS
+                }
+                val next = dualLauncherManager.switchMode(target, "KI-Befehl")
+                "Launcher gewechselt: ${next.activeMode}"
             }
             else -> null
         }
@@ -173,6 +229,10 @@ class NestHubAppState private constructor(appContext: Context) {
         mediaController = mediaController,
         smartHomeManager = smartHomeManager,
         aiManager = aiManager,
+        dualLauncherManager = dualLauncherManager,
+        presetManager = presetManager,
+        appDrawerManager = appDrawerManager,
+        localMediaFileProvider = { token -> resolvePickedLocalFile(token) },
     )
 
     private fun buildAndroidStats(): JSONObject {

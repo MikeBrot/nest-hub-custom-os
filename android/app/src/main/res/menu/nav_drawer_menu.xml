@@ -3,13 +3,13 @@
     <group android:checkableBehavior="single">
         <item
             android:id="@+id/nav_software"
-            android:title="1. Launcher &amp; Web-Player" />
+            android:title="1. Dual-Launcher &amp; Player" />
         <item
             android:id="@+id/nav_preview"
             android:title="2. Landscape-Preview" />
         <item
             android:id="@+id/nav_editor"
-            android:title="3. Kachel- &amp; Seiten-Editor" />
+            android:title="3. Presets &amp; Kachel-Editor" />
         <item
             android:id="@+id/nav_smarthome_ai"
             android:title="4. Smart Home &amp; KI" />
@@ -28,5 +28,8 @@
         <item
             android:id="@+id/nav_manual"
             android:title="9. Benutzerhandbuch" />
+        <item
+            android:id="@+id/nav_app_drawer"
+            android:title="10. App-Drawer (APKs)" />
     </group>
 </menu>

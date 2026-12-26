@@ -45,30 +45,28 @@ pytest -v
 - `tests/test_nest_hub_os.py` — Automatisierte Tests für alle Module
 - `android/` — Native Android-App (Kotlin, Cast V2 TLS / DashCast, mDNS/NSD, DashHub-HTTP-Server, GitHub-Updater & Live-`debug.log`)
 
-## Android-App (APK — `v1.6.0`)
+## Android-App (APK — `v1.7.0`)
 
-Unter `android/` befindet sich die native Android-Implementierung (`de.mikebrot.nesthubos`, **`v1.6.0`**, Android 8.0+ / API 26–35) mit **dynamischem Multi-Page-Launcher**, **vergrößerbarer Vollbild-Landscape-Vorschau (`✕`)**, **integrierten Web- & Mini-Playern**, **lokaler Interaktion & Einstellungs-Overlay (`⚙`) auf dem Nest Hub**, **Smart-Home-Integration (Tuya / eWeLink / Alexa / HTTP-IoT)** und **Lokaler KI & interaktivem 3D-Avatar-Fenster** (inkl. aller Funktionen aus `v1.0.0`–`v1.4.5`):
+Unter `android/` befindet sich die native Android-Implementierung (`de.mikebrot.nesthubos`, **`v1.7.0`**, Android 8.0+ / API 26–35) mit **modularem Dual-Launcher-System (Nest Hub Original ↔ Custom OS ohne App-Neustart)**, **Software-Home-Taste & Systemwechsler**, **App-Drawer (PackageManager)**, **Preset-Editor**, **nativem SAF File-Picker**, **Kontext-Info-Icons (`ⓘ`) mit Code-Schnipseln** sowie allen Funktionen aus `v1.0.0`–`v1.6.0`:
 
-- **Dynamischer Launcher, Formen, Rahmen & Swipe-Gesten (`v1.6.0`, `DashboardLayoutStore`, `DashHubHttpServer`):**
-  - Freies Layout mit verschiedenen Kachelformen (`rounded`, `rect`, `pill`, `circle_icon`), anpassbaren Rahmen/Glas-Effekten (`solid`, `glow`, `glass`, `dashed`, `none`), Transparenz (`opacity`) und dynamischen Icons + animierten Statusanzeigen
-  - **Swipe-Gesten** auf dem Nest Hub: Seitlich zwischen Dashboard-Seiten wischen, nach oben für den **App-Auszug**, nach unten (oder `⚙`) für das **lokale Einstellungs-Overlay**
-  - **Direkte lokale Interaktion (`✎ Bearbeiten`)** auf dem gestreamten Nest Hub Display (Kacheln verschieben, skalieren, Form/Rahmen wechseln) sowie **Mehrfachselektierung (`☑ Auswahl`)** für Stapel-Änderungen
-- **Vergrößerbare Landscape-Vorschau (`⛶ Vollbild` & `✕ Schließen`):**
-  - Interaktive 1024×600-Vorschau mit Modus-Umschaltung (*Drag&Drop-Editor* vs. *Live-Launcher*), Echtzeit-Synchronisation zum Nest Hub und Vollbild-Ansicht inklusive **Schließen-Button (`✕`)**
-- **Integrierte Web-Player & Medien-Streams (`MediaStreamController` & Cast Media Receiver `CC1AD845`):**
-  - Einbettung von **YouTube**, **YouTube Music**, **Webradio** und IP-/HLS-/MP3-/MP4-Streams direkt in Kacheln oder als verschiebbares **Mini-Player-Fenster** auf dem Dashboard sowie URL-/IP-Fernsteuerung
-- **Smart-Home-Integration (`SmartHomeManager`):**
-  - **Tuya** (OpenAPI v1.0 mit HMAC-SHA256 + lokaler UDP-Broadcast-Scan auf Port `6666`), **eWeLink / SONOFF** (lokaler DIY-LAN-Modus Port `8081` + CoolKit v2 Cloud-API), **Amazon Alexa** (Voice Monkey v2 / NotifyMe / Routine-Webhooks), **SSDP/UPnP-Gerätesuche** und universelle **HTTP/REST-IoT-Geräte** (Schalter, Dimmer, Thermostate, Routinen mit Echtzeit-Status-Sync)
-- **Lokale KI, Universelle Buttons & 3D-Avatar-Fenster (`AiAssistantManager`):**
-  - Anbindung lokaler KI-Server (**Ollama** `:11434` & **OpenAI-kompatible** Server wie LM Studio / llama.cpp / LocalAI), **Universelle Button-Konfiguration (`universal_button`)** für Skripte, IoT, Medien oder KI-Prompts sowie ein interaktives **3D-Hologramm-Avatar- & KI-Live-Fenster** mit Spracheingabe/-ausgabe
-- **Vollständig integrierte Features aus `v1.0`–`v1.5`:**
-  - Linke **3-Balken-Navigationsleiste (`☰`)**, ein-/ausblendbare kontextbezogene **`? Hilfe`** pro Ansicht und **durchsuchbares Offline-Benutzerhandbuch** (`HelpGuideCatalog`)
-  - **Berechtigungsmanagement** (`PermissionHelper`), **WLAN-OS-Backup** (`NestHubBackupManager`: Snapshot `.zip` & Custom-OS `.img`-Stream), **Skript-/Makro-Engine** (`ScriptManager`), **Responsives Hoch-/Querformat-System** (`ResponsiveLayoutPolicy`), **Update-Center** (`GitHubUpdater`) & **Live-`debug.log`**
+- **Dual-Launcher-Modus & Software-Home-Taste (`v1.7.0`, `DualLauncherManager`, `DualLauncherService`, `DualLauncherHomeAlias`):**
+  - Verwaltet *Nest Hub Original* und *Nest Hub Custom OS* parallel mit nahtlosem Wechsel ohne App-Neustart (lokal + über `/api/launcher/switch` auf dem gestreamten Dashboard)
+  - Android-Navigationsleiste (`◀ Zurück`, `● Home`, `■ Apps`) öffnet beim Antippen von `● Home` (oder der System-Home-Taste) den **Launcher-Auswahl-Dialog** („Nest Hub Original“ vs. „Nest Hub Custom OS“) mit einstellbarem Standard-Launcher & Timeout-Countdown
+- **App-Drawer & Lokales App-Management (`LocalAppDrawerManager` + `/api/apps`):**
+  - Fragt alle lokal installierten APKs über den Android `PackageManager` ab, filtert in Echtzeit (inkl. System-Apps-Schalter), zeigt sie im responsiven Raster an und startet beliebige Apps direkt aus dem Custom OS heraus
+- **Preset-Editor (`LayoutPresetManager` + `/api/presets`) & Tuya/eWeLink direkt im Tile-Editor:**
+  - Komplette Layout-Konfigurationen (Kachelanordnung, Größen, Formen, Farb-Schemes, Seiten) lokal speichern, benennen, umbenennen, laden und löschen
+  - Direkte lokale/Cloud-Gerätesuche für **Tuya** & **eWeLink** direkt im Tile-Editor mit Ein-Tipp-Erstellung vorkonfigurierter Schalter-, Dimmer- & Thermostat-Kacheln
+- **Nativer Dateiauswahldialog (SAF File-Picker) & Kontext-Info-Buttons (`ⓘ`):**
+  - Verzeichnis- und Dateiauswahl (`OpenDocumentTree` / `OpenDocument`) für Backup-/OS-Snapshot-Ordner sowie lokale Medien-/Bild-Streams (`/local-media/<token>`)
+  - Klickbare **`ⓘ` Info-Buttons** an komplexen Bereichen zeigen kontextbezogene Tooltips, Erklärungen und kopierbare Code-/API-Schnipsel direkt aus dem Offline-Benutzerhandbuch (`HelpGuideCatalog`)
+- **Vollständig enthaltene Features aus `v1.0`–`v1.6`:**
+  - Dynamischer Multi-Page-Launcher (Swipe-Gesten, `⚙` Einstellungs-Overlay, `✎` Direkt-Bearbeitung), **vergrößerbare Vollbild-Landscape-Vorschau (`✕`)**, **Web-/Mini-Player** (YouTube, YouTube Music, Webradio, Cast Media Receiver `CC1AD845`), **Smart-Home** (Tuya, eWeLink, Alexa, HTTP-IoT), **Lokale KI (Ollama / OpenAI) & 3D-Avatar-Fenster**, **Mehrfachselektierung**, **3-Balken-Navigationsleiste (`☰`)**, **`? Hilfe`**, **WLAN-OS-Backup**, **Skript-/Makro-Engine**, **Berechtigungsmanagement** & **GitHub Update-Center**
 
 ### APK direkt herunterladen
 
-- **Signierte Android-APK (`v1.6.0` — Dynamischer Launcher, Web-Player, Smart-Home & Lokale KI/3D-Avatar):** [`releases/nest-hub-custom-os-v1.6.0.apk`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.6.0.apk)
-- **Ältere Versionen:** [`v1.4.5`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.4.5.apk) · [`v1.4.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.4.0.apk) · [`v1.2.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.2.0.apk) · [`v1.1.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.1.0.apk) · [`v1.0.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.0.0.apk)
+- **Signierte Android-APK (`v1.7.0` — Dual-Launcher, App-Drawer, Presets, File-Picker, Smart-Home & KI):** [`releases/nest-hub-custom-os-v1.7.0.apk`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.7.0.apk)
+- **Ältere Versionen:** [`v1.6.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.6.0.apk) · [`v1.4.5`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.4.5.apk) · [`v1.4.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.4.0.apk) · [`v1.2.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.2.0.apk) · [`v1.1.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.1.0.apk) · [`v1.0.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.0.0.apk)
 
 ### APK selbst bauen
 

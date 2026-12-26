@@ -18,7 +18,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:text="v1.6.0 · Launcher · Web-Player · IoT · KI"
+        android:text="v1.7.0 · Dual-Launcher · Apps · Presets · IoT"
         android:textColor="@color/accent_blue"
         android:textSize="12sp" />
 </LinearLayout>

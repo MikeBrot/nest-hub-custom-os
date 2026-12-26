@@ -465,9 +465,9 @@ class NestHubCoreTest {
 
     @Test
     fun testHelpGuideCatalogAndManualSearch() {
-        // Every single view (0..8) in v1.6.0 must have a non-empty guide and button explanations
-        assertEquals(9, HelpGuideCatalog.allGuides.size)
-        for (idx in 0..8) {
+        // Every single view (0..9) in v1.7.0 must have a non-empty guide and button explanations
+        assertEquals(10, HelpGuideCatalog.allGuides.size)
+        for (idx in 0..9) {
             val guide = HelpGuideCatalog.getGuide(idx)
             assertEquals(idx, guide.viewIndex)
             assertTrue(guide.title.isNotBlank())
@@ -495,10 +495,21 @@ class NestHubCoreTest {
         val alexaHits = HelpGuideCatalog.searchManual("Alexa")
         assertTrue(alexaHits.any { it.viewIndex == HelpGuideCatalog.VIEW_SMARTHOME_AI })
 
+        val drawerHits = HelpGuideCatalog.searchManual("PackageManager")
+        assertTrue(drawerHits.any { it.viewIndex == HelpGuideCatalog.VIEW_APP_DRAWER })
+
         val miniHits = HelpGuideCatalog.searchManual("Mini-Player")
         assertTrue(miniHits.isNotEmpty())
 
-        assertEquals(9, HelpGuideCatalog.searchManual("").size)
+        assertEquals(10, HelpGuideCatalog.searchManual("").size)
+
+        // Verify v1.7 contextual Info-Icon tips & code snippets
+        for (key in listOf("dual_launcher", "app_drawer", "preset_editor", "file_picker", "smarthome_tile", "local_ai", "script_macro")) {
+            val tip = HelpGuideCatalog.getTip(key)
+            assertEquals(key, tip.key)
+            assertTrue(tip.tooltip.isNotBlank())
+            assertTrue(tip.codeSnippet.isNotBlank())
+        }
     }
 
     @Test
@@ -970,5 +981,109 @@ class NestHubCoreTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun testV17DualLauncherPresetsAndLocalMediaApi() {
+        val dir = createTempDirectory("nesthub-v17-test").toFile()
+        val logger = DebugLogStore(File(dir, "debug.log"))
+        val layoutStore = DashboardLayoutStore(File(dir, "dashboard_layout.json"), logger)
+        val presetMgr = LayoutPresetManager(File(dir, "layout_presets.json"), layoutStore, logger)
+
+        val bridgeEvents = mutableListOf<String>()
+        val launcherMgr = DualLauncherManager(
+            stateFile = File(dir, "dual_launcher.json"),
+            logger = logger,
+            bridge = object : DualLauncherBridge {
+                override fun activateCustomOsOnDisplay(): String {
+                    bridgeEvents.add("CUSTOM_OS")
+                    return "Custom OS aktiv"
+                }
+                override fun activateOriginalNestHubOnDisplay(): String {
+                    bridgeEvents.add("ORIGINAL")
+                    return "Original Nest Hub aktiv"
+                }
+            },
+        )
+
+        // 1) Dual-Launcher live switching & persistence without restart
+        launcherMgr.updateSettings(defaultLauncher = DualLauncherState.DEFAULT_CUSTOM_OS, chooserTimeoutSeconds = 3)
+        val s1 = launcherMgr.switchMode(DualLauncherState.MODE_ORIGINAL, "UnitTest")
+        assertEquals(DualLauncherState.MODE_ORIGINAL, s1.activeMode)
+        assertEquals(1, s1.switchCount)
+        assertEquals(listOf("ORIGINAL"), bridgeEvents)
+
+        val reloadedLauncher = DualLauncherManager(File(dir, "dual_launcher.json"), logger)
+        assertEquals(DualLauncherState.MODE_ORIGINAL, reloadedLauncher.getState().activeMode)
+        assertEquals(DualLauncherState.DEFAULT_CUSTOM_OS, reloadedLauncher.getState().defaultLauncher)
+        assertEquals(3, reloadedLauncher.getState().chooserTimeoutSeconds)
+
+        // 2) Layout Presets: defaults, save, rename, load, delete
+        assertTrue(presetMgr.listPresets().size >= 3)
+        layoutStore.addWidget(DashboardWidget("w-preset-marker", "note", "Mein Preset-Marker", "Test"))
+        val savedPreset = presetMgr.saveCurrentAsPreset("Wohnzimmer Abend", "Gemütlich", "amber_warm")
+        val renamed = presetMgr.renamePreset(savedPreset.id, "Wohnzimmer Kino")
+        assertEquals("Wohnzimmer Kino", renamed.name)
+
+        presetMgr.loadPreset("preset-media-cinema")
+        assertFalse(layoutStore.getLayout().widgets.any { it.id == "w-preset-marker" })
+        presetMgr.loadPreset(savedPreset.id)
+        assertTrue(layoutStore.getLayout().widgets.any { it.id == "w-preset-marker" })
+
+        // 3) Local picked file streaming + REST API (/api/launcher/*, /api/presets/*, /local-media/*)
+        val sampleImg = File(dir, "banner.png").apply { writeBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)) }
+        val server = DashHubHttpServer(
+            logger = logger,
+            layoutStore = layoutStore,
+            dualLauncherManager = launcherMgr,
+            presetManager = presetMgr,
+            localMediaFileProvider = { token -> if (token == "tok123") sampleImg else null },
+        )
+        server.start(0)
+        try {
+            val base = "http://127.0.0.1:${server.boundPort}"
+
+            // Verify Software-Home-Bar & Launcher Chooser in rendered DashHub HTML
+            val html = URL("$base/").readText()
+            assertTrue(html.contains("openLauncherChooser()"))
+            assertTrue(html.contains("launcherChooserOverlay"))
+            assertTrue(html.contains("switchDualLauncher('nest_hub_original')"))
+
+            // POST /api/launcher/switch -> custom_os
+            val swConn = (URL("$base/api/launcher/switch").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+            swConn.outputStream.use { it.write("""{"mode":"custom_os","reason":"API-Test"}""".toByteArray(Charsets.UTF_8)) }
+            assertEquals(200, swConn.responseCode)
+            val swJson = JSONObject(swConn.inputStream.bufferedReader().readText())
+            assertEquals("custom_os", swJson.getString("activeMode"))
+            assertTrue(bridgeEvents.contains("CUSTOM_OS"))
+
+            // GET /api/presets & POST /api/presets/{id}/load
+            val pArr = JSONArray(URL("$base/api/presets").readText())
+            assertTrue(pArr.length() >= 4)
+
+            val loadConn = (URL("$base/api/presets/preset-smarthome-ai/load").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+            }
+            loadConn.outputStream.use { it.write(ByteArray(0)) }
+            assertEquals(200, loadConn.responseCode)
+            assertEquals(4, layoutStore.getLayout().landscapeColumns)
+
+            // GET /local-media/tok123
+            val mediaConn = URL("$base/local-media/tok123").openConnection() as HttpURLConnection
+            assertEquals(200, mediaConn.responseCode)
+            assertEquals("image/png", mediaConn.contentType)
+            assertEquals(4, mediaConn.inputStream.readBytes().size)
+
+            assertTrue(presetMgr.deletePreset(savedPreset.id))
+        } finally {
+            server.stop()
+            dir.deleteRecursively()
+        }
+    }
 }
+
 

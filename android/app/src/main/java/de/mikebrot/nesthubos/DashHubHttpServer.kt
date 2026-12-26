@@ -28,6 +28,10 @@ class DashHubHttpServer(
     private val mediaController: MediaStreamController? = null,
     private val smartHomeManager: SmartHomeManager? = null,
     private val aiManager: AiAssistantManager? = null,
+    private val dualLauncherManager: DualLauncherManager? = null,
+    private val presetManager: LayoutPresetManager? = null,
+    private val appDrawerManager: LocalAppDrawerManager? = null,
+    private val localMediaFileProvider: ((String) -> java.io.File?)? = null,
 ) {
     private val running = AtomicBoolean(false)
     @Volatile private var serverSocket: ServerSocket? = null
@@ -199,13 +203,133 @@ class DashHubHttpServer(
         if (method == "GET" && path == "/health") {
             val payload = JSONObject()
                 .put("status", "ok")
-                .put("version", "1.6.0")
+                .put("version", "1.7.0")
                 .put("timestamp", System.currentTimeMillis() / 1000.0)
                 .put("layoutRevision", layoutStore?.getLayout()?.revision ?: 1L)
                 .put("mediaRevision", mediaController?.getState()?.revision ?: 1L)
                 .put("aiRevision", aiManager?.getLiveState()?.revision ?: 1L)
+                .put("launcherMode", dualLauncherManager?.getState()?.activeMode ?: DualLauncherState.MODE_CUSTOM_OS)
                 .toString()
             return Triple("200 OK", "application/json; charset=utf-8", payload.toByteArray(Charsets.UTF_8))
+        }
+
+        // ---- Dual-Launcher Mode & System Switcher API (v1.7.0) --------------
+        if (method == "GET" && path == "/api/launcher/state") {
+            val st = dualLauncherManager?.getState()?.toJson() ?: DualLauncherState().toJson()
+            return Triple("200 OK", "application/json; charset=utf-8", st.toString().toByteArray(Charsets.UTF_8))
+        }
+
+        if (method == "POST" && path == "/api/launcher/switch") {
+            val mgr = dualLauncherManager
+                ?: return jsonError("501 Not Implemented", "DualLauncherManager nicht aktiviert.")
+            return try {
+                val req = if (bodyText.isBlank()) JSONObject() else JSONObject(bodyText)
+                val mode = req.optString("mode", DualLauncherState.MODE_CUSTOM_OS)
+                val reason = req.optString("reason", "DashHub Web-API")
+                val next = mgr.switchMode(mode, reason)
+                Triple("200 OK", "application/json; charset=utf-8", next.toJson().toString().toByteArray(Charsets.UTF_8))
+            } catch (e: Exception) {
+                jsonError("400 Bad Request", e.message ?: "Launcher-Wechsel fehlgeschlagen.")
+            }
+        }
+
+        if (method == "POST" && path == "/api/launcher/config") {
+            val mgr = dualLauncherManager
+                ?: return jsonError("501 Not Implemented", "DualLauncherManager nicht aktiviert.")
+            return try {
+                val req = JSONObject(bodyText)
+                val next = mgr.updateSettings(
+                    defaultLauncher = req.optString("defaultLauncher").takeIf { it.isNotBlank() },
+                    chooserTimeoutSeconds = if (req.has("chooserTimeoutSeconds")) req.optInt("chooserTimeoutSeconds") else null,
+                    showSoftwareNavBar = if (req.has("showSoftwareNavBar")) req.optBoolean("showSoftwareNavBar") else null,
+                )
+                Triple("200 OK", "application/json; charset=utf-8", next.toJson().toString().toByteArray(Charsets.UTF_8))
+            } catch (e: Exception) {
+                jsonError("400 Bad Request", e.message ?: "Konfigurationsfehler.")
+            }
+        }
+
+        // ---- Layout Presets API (v1.7.0) ------------------------------------
+        if (method == "GET" && path == "/api/presets") {
+            val arr = presetManager?.toJsonArray() ?: JSONArray()
+            return Triple("200 OK", "application/json; charset=utf-8", arr.toString().toByteArray(Charsets.UTF_8))
+        }
+
+        if (method == "POST" && path == "/api/presets") {
+            val mgr = presetManager
+                ?: return jsonError("501 Not Implemented", "LayoutPresetManager nicht aktiviert.")
+            return try {
+                val req = JSONObject(bodyText)
+                val saved = mgr.saveCurrentAsPreset(
+                    name = req.optString("name", "Mein Preset"),
+                    description = req.optString("description", ""),
+                    colorScheme = req.optString("colorScheme", "dark_blue"),
+                )
+                Triple("200 OK", "application/json; charset=utf-8", saved.toJson().toString().toByteArray(Charsets.UTF_8))
+            } catch (e: Exception) {
+                jsonError("400 Bad Request", e.message ?: "Preset konnte nicht gespeichert werden.")
+            }
+        }
+
+        if (method == "POST" && path.startsWith("/api/presets/") && path.endsWith("/load")) {
+            val mgr = presetManager
+                ?: return jsonError("501 Not Implemented", "LayoutPresetManager nicht aktiviert.")
+            val presetId = path.removePrefix("/api/presets/").removeSuffix("/load").trim('/')
+            return try {
+                val applied = mgr.loadPreset(presetId)
+                Triple("200 OK", "application/json; charset=utf-8", applied.toJson().toString().toByteArray(Charsets.UTF_8))
+            } catch (e: Exception) {
+                jsonError("404 Not Found", e.message ?: "Preset nicht gefunden.")
+            }
+        }
+
+        if (method == "DELETE" && path.startsWith("/api/presets/")) {
+            val mgr = presetManager
+                ?: return jsonError("501 Not Implemented", "LayoutPresetManager nicht aktiviert.")
+            val presetId = path.removePrefix("/api/presets/").trim('/')
+            val deleted = mgr.deletePreset(presetId)
+            return Triple("200 OK", "application/json; charset=utf-8", JSONObject().put("deleted", deleted).toString().toByteArray(Charsets.UTF_8))
+        }
+
+        // ---- Local App-Drawer API (v1.7.0) ----------------------------------
+        if (method == "GET" && path == "/api/apps") {
+            val arr = appDrawerManager?.toJsonArray() ?: JSONArray()
+            return Triple("200 OK", "application/json; charset=utf-8", arr.toString().toByteArray(Charsets.UTF_8))
+        }
+
+        if (method == "POST" && path == "/api/apps/launch") {
+            val mgr = appDrawerManager
+                ?: return jsonError("501 Not Implemented", "LocalAppDrawerManager nicht aktiviert.")
+            return try {
+                val req = JSONObject(bodyText)
+                val pkg = req.optString("packageName", "").trim()
+                val ok = mgr.launchApp(pkg)
+                Triple("200 OK", "application/json; charset=utf-8", JSONObject().put("launched", ok).put("packageName", pkg).toString().toByteArray(Charsets.UTF_8))
+            } catch (e: Exception) {
+                jsonError("400 Bad Request", e.message ?: "App-Start fehlgeschlagen.")
+            }
+        }
+
+        // ---- Local File-Picker Media Stream Proxy (v1.7.0) ------------------
+        if (method == "GET" && path.startsWith("/local-media/")) {
+            val token = path.removePrefix("/local-media/").substringBefore("/").trim()
+            val file = localMediaFileProvider?.invoke(token)
+            if (file != null && file.exists() && file.isFile) {
+                val lower = file.name.lowercase(Locale.US)
+                val mime = when {
+                    lower.endsWith(".png") -> "image/png"
+                    lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+                    lower.endsWith(".webp") -> "image/webp"
+                    lower.endsWith(".gif") -> "image/gif"
+                    lower.endsWith(".mp4") -> "video/mp4"
+                    lower.endsWith(".webm") -> "video/webm"
+                    lower.endsWith(".mp3") -> "audio/mpeg"
+                    lower.endsWith(".ogg") -> "audio/ogg"
+                    else -> "application/octet-stream"
+                }
+                return Triple("200 OK", mime, file.readBytes())
+            }
+            return Triple("404 Not Found", "text/plain; charset=utf-8", "Local media not found".toByteArray(Charsets.UTF_8))
         }
 
         if (path == "/api/layout") {
@@ -455,7 +579,9 @@ class DashHubHttpServer(
                 <div id="pageBar" class="page-bar"></div>
                 <main id="launcherGrid" class="grid">$staticCardsFallback</main>
                 <div id="bottomDock" class="bottom-dock">
-                  <button class="dock-pill" onclick="toggleAppDrawer(true)">▲ App-Auszug &amp; Schnellstart</button>
+                  <button class="dock-pill" onclick="softNavBack()" title="Zurück">◀</button>
+                  <button class="dock-pill" style="background:#1f6feb;border-color:#58a6ff;color:#fff;font-weight:800;" onclick="openLauncherChooser()" title="Launcher-Wechsler">● Home</button>
+                  <button class="dock-pill" onclick="toggleAppDrawer(true)" title="App-Drawer &amp; Übersicht">■ Apps</button>
                   <div id="pageDots" class="page-dots"></div>
                   <button class="dock-pill" onclick="toggleMiniPlayer(true)">🎵 Mini-Player</button>
                   <button class="dock-pill" onclick="toggleAvatarWindow()">🤖 KI-Avatar</button>
@@ -798,10 +924,26 @@ $mainArea
 <div id="appDrawerOverlay" class="overlay-backdrop">
   <div class="overlay-panel">
     <div class="ov-hdr">
-      <h3>▲ App-Auszug · Streams · Smart-Home · Makros</h3>
+      <h3>▲ App-Auszug · Installierte Apps · Streams · Makros</h3>
       <button class="ov-close" onclick="toggleAppDrawer(false)">✕ Schließen</button>
     </div>
     <div class="ov-grid" id="drawerContent"></div>
+  </div>
+</div>
+
+<!-- Dual-Launcher System Chooser Overlay (Nest Hub Original vs. Custom OS) -->
+<div id="launcherChooserOverlay" class="overlay-backdrop">
+  <div class="overlay-panel" style="max-width:520px;">
+    <div class="ov-hdr">
+      <h3>● Launcher-Auswahl (Dual-Launcher v1.7)</h3>
+      <button class="ov-close" onclick="closeLauncherChooser()">✕ Schließen</button>
+    </div>
+    <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px;">Wähle nahtlos ohne App-Neustart zwischen dem originalen Google Nest Hub Interface und dem Nest Hub Custom OS:</p>
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      <button class="action-btn" style="background:#58a6ff;" onclick="switchDualLauncher('custom_os')">🚀 Nest Hub Custom OS (Aktiv bleiben / Starten)</button>
+      <button class="action-btn" style="background:#3fb950;" onclick="switchDualLauncher('nest_hub_original')">🏠 Nest Hub Original (Zurück zur Google Oberfläche)</button>
+    </div>
+    <div id="launcherSwitchStatus" style="font-size:11.5px;color:var(--muted);margin-top:10px;text-align:center;">Bereit</div>
   </div>
 </div>
 
@@ -1460,6 +1602,41 @@ async function syncAllState(){
     }
     if(needRender) renderLauncher();
   }catch(e){}
+}
+
+/* ---- Dual-Launcher Software Navigation & Chooser (v1.7.0) ---- */
+function softNavBack(){
+  const lc = document.getElementById('launcherChooserOverlay');
+  if(lc && lc.classList.contains('open')){ lc.classList.remove('open'); return; }
+  const ov = document.getElementById('settingsOverlay');
+  if(ov && ov.classList.contains('open')){ ov.classList.remove('open'); return; }
+  const dr = document.getElementById('appDrawerOverlay');
+  if(dr && dr.classList.contains('open')){ dr.classList.remove('open'); return; }
+  if(layout && layout.activePage > 0){ switchPage(layout.activePage - 1); }
+}
+function openLauncherChooser(){
+  const el = document.getElementById('launcherChooserOverlay');
+  if(el) el.classList.add('open');
+}
+function closeLauncherChooser(){
+  const el = document.getElementById('launcherChooserOverlay');
+  if(el) el.classList.remove('open');
+}
+async function switchDualLauncher(mode){
+  const st = document.getElementById('launcherSwitchStatus');
+  if(st) st.textContent = 'Wechsle zu ' + (mode === 'nest_hub_original' ? 'Nest Hub Original...' : 'Nest Hub Custom OS...');
+  try{
+    const r = await fetch('/api/launcher/switch', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({mode: mode, reason: 'Nest Hub Software-Home-Taste'})
+    });
+    const j = await r.json();
+    if(st) st.textContent = 'Aktiv: ' + (j.activeMode || mode) + ' (' + (j.lastSwitchReason || 'OK') + ')';
+    setTimeout(closeLauncherChooser, 900);
+  }catch(e){
+    if(st) st.textContent = 'Wechsel-Fehler: ' + e;
+  }
 }
 
 updateOrientBadge();
