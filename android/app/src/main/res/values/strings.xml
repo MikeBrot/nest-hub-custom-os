@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">Nest Hub Custom OS</string>
     <string name="app_subtitle">Software-Modus (DashHub / Cast V2)</string>
+    <string name="help_button_label">\? Hilfe</string>
 </resources>

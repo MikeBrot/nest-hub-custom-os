@@ -81,7 +81,7 @@ data class DashboardLayoutConfig(
             .put("orientationMode", orientationMode)
             .put("densityMode", densityMode)
             .put("lastOrientation", lastOrientation)
-            .put("lastActiveTab", lastActiveTab.coerceIn(0, 6))
+            .put("lastActiveTab", lastActiveTab.coerceIn(0, 7))
             .put("refreshSeconds", refreshSeconds.coerceIn(5, 300))
             .put("revision", revision)
             .put("widgets", arr)
@@ -126,7 +126,7 @@ data class DashboardLayoutConfig(
                 orientationMode = orientMode,
                 densityMode = density,
                 lastOrientation = lastOrient,
-                lastActiveTab = obj.optInt("lastActiveTab", 0).coerceIn(0, 6),
+                lastActiveTab = obj.optInt("lastActiveTab", 0).coerceIn(0, 7),
                 refreshSeconds = obj.optInt("refreshSeconds", 15).coerceIn(5, 300),
                 revision = obj.optLong("revision", 1L),
                 widgets = if (parsed.isEmpty()) defaultWidgets() else parsed,
@@ -195,7 +195,7 @@ class DashboardLayoutStore(
 
     fun saveUiViewState(orientation: String, activeTab: Int) {
         val cleanOrient = if (orientation == "portrait") "portrait" else "landscape"
-        val cleanTab = activeTab.coerceIn(0, 6)
+        val cleanTab = activeTab.coerceIn(0, 7)
         synchronized(lock) {
             if (current.lastOrientation == cleanOrient && current.lastActiveTab == cleanTab) return
             val updated = current.copy(lastOrientation = cleanOrient, lastActiveTab = cleanTab)

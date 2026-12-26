@@ -47,23 +47,22 @@ pytest -v
 
 ## Android-App (APK)
 
-Unter `android/` befindet sich die native Android-Implementierung (`de.mikebrot.nesthubos`, `v1.4.0`, Android 8.0+ / API 26–35) mit **Software-Modus (DashHub / Cast V2)**, **Visueller 1024×600 Landscape-Vorschau (Drag & Drop)**, **WLAN-OS-Backup**, **Skript-Engine** und **responsivem Hoch-/Querformat-Layout**:
+Unter `android/` befindet sich die native Android-Implementierung (`de.mikebrot.nesthubos`, `v1.4.5`, Android 8.0+ / API 26–35) mit **linker Navigationsleiste (3-Balken-Icon)**, **kontextbezogener GUI-Hilfe & Benutzerhandbuch**, **1024×600 Landscape Drag-and-Drop-Vorschau**, **WLAN-OS-Backup**, **Skript-Engine** und **responsivem Hoch-/Querformat-Layout**:
 
+- **Linke Navigationsleiste (`☰`) & Benutzerhandbuch (`v1.4.5`, `HelpGuideCatalog`):**
+  - 3-Balken-Menü-Icon oben links: öffnet im Hochformat den linken `DrawerLayout`-Navigationsbereich und klappt im Querformat die linke Navigations-Seitenleiste ein oder aus
+  - **Kontextbezogene Hilfe in jeder Ansicht (`? Hilfe`):** Über den `? Hilfe`-Button oben rechts lässt sich in jeder einzelnen Ansicht eine Funktions- und Button-Erklärung direkt innerhalb der GUI ein- oder ausblenden (Zustand wird gespeichert)
+  - **Integriertes Benutzerhandbuch:** Eigene Handbuch-Ansicht mit Live-Suchfilter und Direkt-Sprung zu jeder Ansicht
 - **Visueller Landscape-Editor & Drag-and-Drop-Preview (`v1.4.0`, Tab „Preview“ + `/editor`):**
-  - Simuliert das Google Nest Hub (2. Gen.) 1024×600-Display nativ im Querformat-Rahmen
-  - Kacheln frei per Touch/Maus Drag & Drop anordnen, per Eck-Griff `◢` oder `-W/+W/-H/+H` (`colSpan 1–4`, `rowSpan 1–2`) skalieren und schnell neue Kacheln hinzufügen
-  - Sofortige Live-Synchronisation (`POST /api/layout`, 1,5s Live-Polling auf `/`) und direkter Cast-Push auf den per WLAN verbundenen Nest Hub
-- **WLAN-Betriebssystem-Backup (`v1.4.0`, `NestHubBackupManager` + Tab „Backup“):**
-  - **WLAN OS-Snapshot (Stock Nest Hub Port 8008/8009 → `.zip`):** Liest reale lokale Cast/Eureka-Systemendpunkte (`eureka_info`, `ssdp/device-desc.xml`, Zeitzonen, Alarme, Cast-V2-Status) sowie lokale Custom-OS-Konfigurationen (`dashboard_layout.json`, `scripts.json`, `debug.log`) aus und erstellt ein `.zip`-Archiv inkl. `manifest.json` & SHA-256-Prüfsummen
-  - **Custom-OS Image-Stream (LAN HTTP/HTTPS URL → `.img`/`.tar.gz`):** Streamt vollständige OS-Images von einem benutzerdefinierten LAN-Endpunkt mit Live-Fortschrittsbalken, MB/s-Anzeige, SHA-256-Hash und Abbruchfunktion
-- **Responsives Hoch-/Querformat-System (`ResponsiveLayoutPolicy` + `layout-land/` + `dimens`):**
-  - 4 Breakpoints (`COMPACT_PORTRAIT`, `MEDIUM_PORTRAIT`, `COMPACT_LANDSCAPE`, `NEST_HUB_LANDSCAPE`), Portrait- & Landscape-Split-Pane-UI und rotationssicherer Runtime-State (`NestHubAppState`)
-- **mDNS/NSD-Gerätesuche**, **Natives Google Cast V2 TLS / DashCast (`84912283`)**, **Skript-/Makro-Engine (`scripts.json`)**, **GitHub-Selbst-Update** & **Live-`debug.log`**
+  - Simuliert das Google Nest Hub (2. Gen.) 1024×600-Display nativ im Querformat-Rahmen, mit Touch/Maus Drag & Drop, Größenanpassung (`colSpan 1–4`, `rowSpan 1–2`) und sofortiger Live-Synchronisation (1,5s-Polling + direkter Cast-Push)
+- **WLAN-Betriebssystem-Backup (`v1.4.0`, `NestHubBackupManager` + „Backup“):**
+  - **WLAN OS-Snapshot (Stock Nest Hub Port 8008/8009 → `.zip`)** & **Custom-OS Image-Stream (LAN-URL → `.img`/`.tar.gz`)** mit Fortschrittsbalken, MB/s-Anzeige und SHA-256-Prüfsumme
+- **Responsives Hoch-/Querformat-System (`ResponsiveLayoutPolicy` + `layout-land/` + `dimens`)**, **mDNS/NSD-Gerätesuche**, **Natives Google Cast V2 TLS / DashCast (`84912283`)**, **Skript-/Makro-Engine (`scripts.json`)**, **GitHub-Selbst-Update** & **Live-`debug.log`**
 
 ### APK direkt herunterladen
 
-- **Signierte Android-APK (`v1.4.0`, Landscape Drag&Drop Preview + WLAN-OS-Backup):** [`releases/nest-hub-custom-os-v1.4.0.apk`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.4.0.apk)
-- **Ältere Versionen:** [`v1.2.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.2.0.apk) · [`v1.1.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.1.0.apk) · [`v1.0.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.0.0.apk)
+- **Signierte Android-APK (`v1.4.5`, Linke Navigation + GUI-Hilfe + Benutzerhandbuch):** [`releases/nest-hub-custom-os-v1.4.5.apk`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.4.5.apk)
+- **Ältere Versionen:** [`v1.4.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.4.0.apk) · [`v1.2.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.2.0.apk) · [`v1.1.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.1.0.apk) · [`v1.0.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.0.0.apk)
 
 ### APK selbst bauen
 

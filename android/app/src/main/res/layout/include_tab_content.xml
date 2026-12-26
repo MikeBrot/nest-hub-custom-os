@@ -1,7 +1,72 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content">
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <!-- Toggleable Context Help Banner shown in EVERY view when ? Hilfe is enabled -->
+    <LinearLayout
+        android:id="@+id/cardContextHelp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="@dimen/section_gap"
+        android:background="@color/surface_dark"
+        android:orientation="vertical"
+        android:padding="@dimen/panel_padding"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvContextHelpTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="ℹ Funktions-Erklärung"
+                android:textColor="@color/accent_blue"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnOpenFullManual"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="8dp"
+                android:text="Handbuch"
+                android:textColor="@color/status_ok"
+                android:textSize="11sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnHideContextHelp"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="8dp"
+                android:text="✕"
+                android:textColor="@color/text_muted"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvContextHelpBody"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="2dp"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
 
     <!-- TAB 1: Software-Modus (DashHub / Cast V2) -->
     <LinearLayout
@@ -1179,4 +1244,52 @@
             android:layout_marginTop="4dp"
             android:orientation="vertical" />
     </LinearLayout>
-</FrameLayout>
+
+    <!-- TAB 8: Benutzerhandbuch & Funktions-Erklärung -->
+    <LinearLayout
+        android:id="@+id/tabManual"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/panel_dark"
+        android:orientation="vertical"
+        android:padding="@dimen/panel_padding"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Benutzerhandbuch — Nest Hub Custom OS v1.4.5"
+            android:textColor="@color/accent_blue"
+            android:textSize="@dimen/section_title_sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Hier findest du alle Funktionen, Buttons und Befehle der App erklärt. Über '? Hilfe' oben rechts kannst du zusätzlich in jeder einzelnen Ansicht die passenden Erklärungen direkt einblenden."
+            android:textColor="@color/text_muted"
+            android:textSize="11sp" />
+
+        <EditText
+            android:id="@+id/etManualFilter"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/input_height"
+            android:layout_marginTop="8dp"
+            android:background="@color/surface_dark"
+            android:hint="Handbuch durchsuchen (z. B. DashCast, Drag, Backup, Makro)..."
+            android:inputType="text"
+            android:paddingHorizontal="10dp"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_muted"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:id="@+id/llManualContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical" />
+    </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

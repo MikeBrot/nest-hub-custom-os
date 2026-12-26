@@ -449,4 +449,30 @@ class NestHubCoreTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun testHelpGuideCatalogAndManualSearch() {
+        // Every single view (0..7) must have a non-empty guide and button explanations
+        assertEquals(8, HelpGuideCatalog.allGuides.size)
+        for (idx in 0..7) {
+            val guide = HelpGuideCatalog.getGuide(idx)
+            assertEquals(idx, guide.viewIndex)
+            assertTrue(guide.title.isNotBlank())
+            assertTrue(guide.controls.isNotEmpty())
+            val formatted = guide.formatForContextBox()
+            assertTrue(formatted.contains("• "))
+        }
+
+        // Manual keyword search must locate relevant chapters accurately
+        val castHits = HelpGuideCatalog.searchManual("DashCast")
+        assertTrue(castHits.any { it.viewIndex == HelpGuideCatalog.VIEW_SOFTWARE })
+
+        val backupHits = HelpGuideCatalog.searchManual("Snapshot")
+        assertTrue(backupHits.any { it.viewIndex == HelpGuideCatalog.VIEW_BACKUP })
+
+        val dragHits = HelpGuideCatalog.searchManual("Drag & Drop")
+        assertTrue(dragHits.any { it.viewIndex == HelpGuideCatalog.VIEW_PREVIEW })
+
+        assertEquals(8, HelpGuideCatalog.searchManual("").size)
+    }
 }

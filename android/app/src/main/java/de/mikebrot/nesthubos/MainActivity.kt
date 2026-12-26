@@ -5,6 +5,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -14,6 +16,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -22,7 +25,10 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.GravityCompat
+import androidx.drawerlayout.widget.DrawerLayout
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.navigation.NavigationView
 import com.google.android.material.tabs.TabLayout
 import java.io.File
 import java.util.Locale
@@ -32,11 +38,29 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var appState: NestHubAppState
 
+    // Navigation & Help Chrome
+    private lateinit var drawerLayout: DrawerLayout
+    private lateinit var navView: NavigationView
+    private lateinit var btnMenuDrawer: ImageButton
+    private lateinit var btnToggleHelp: MaterialButton
+    private var svLandscapeNavRail: ScrollView? = null
+    private var llLandscapeNavRail: LinearLayout? = null
+    private val landscapeNavButtons = mutableListOf<MaterialButton>()
+
+    private lateinit var cardContextHelp: LinearLayout
+    private lateinit var tvContextHelpTitle: TextView
+    private lateinit var tvContextHelpBody: TextView
+
+    // Manual views
+    private lateinit var etManualFilter: EditText
+    private lateinit var llManualContent: LinearLayout
+
     // Header & Navigation
     private lateinit var tvSubtitle: TextView
     private lateinit var tvUpdateBadge: TextView
     private lateinit var tabLayout: TabLayout
     private lateinit var svMainContent: ScrollView
+    private lateinit var tabViews: List<View>
 
     // Software-Modus views
     private lateinit var tvConnStatus: TextView
@@ -114,8 +138,33 @@ class MainActivity : AppCompatActivity() {
     private var editingWidgetId: String? = null
     private var editingScriptId: String? = null
     private var activeTabIndex: Int = 0
+    private var showContextHelp: Boolean = false
+    private var landscapeRailVisible: Boolean = true
     private var suppressResponsiveSpinnerCallbacks = false
+    private var suppressTabSelection = false
     private var previewLoaded = false
+
+    private val navTitles = listOf(
+        "Software-Modus",
+        "Preview",
+        "Editor",
+        "Backup",
+        "Skripte",
+        "Diagnose",
+        "Update",
+        "Handbuch",
+    )
+
+    private val navMenuIds = listOf(
+        R.id.nav_software,
+        R.id.nav_preview,
+        R.id.nav_editor,
+        R.id.nav_backup,
+        R.id.nav_scripts,
+        R.id.nav_diagnostics,
+        R.id.nav_update,
+        R.id.nav_manual,
+    )
 
     private val accentColors = listOf(
         "#58A6FF" to "Blau (#58A6FF)",
@@ -156,30 +205,35 @@ class MainActivity : AppCompatActivity() {
         }
 
         bindViews()
-        setupTabs()
+        setupTabsAndLeftNav()
         setupEditorSpinners()
         setupScriptSpinners()
         setupPreviewWebView()
         setupBackupControls()
         loadPreferences()
 
-        // Restore active tab, editing widget/script & scroll position across rotation OR cold restart
         val savedLayout = appState.layoutStore.getLayout()
         activeTabIndex = savedInstanceState?.getInt(KEY_ACTIVE_TAB, savedLayout.lastActiveTab)
             ?: savedLayout.lastActiveTab
         editingWidgetId = savedInstanceState?.getString(KEY_EDIT_WIDGET_ID)
         editingScriptId = savedInstanceState?.getString(KEY_EDIT_SCRIPT_ID)
         val savedScrollY = savedInstanceState?.getInt(KEY_SCROLL_Y, 0) ?: 0
+        if (savedInstanceState != null) {
+            showContextHelp = savedInstanceState.getBoolean(KEY_SHOW_HELP, showContextHelp)
+            landscapeRailVisible = savedInstanceState.getBoolean(KEY_RAIL_VISIBLE, landscapeRailVisible)
+        }
 
         setupListeners()
+        svLandscapeNavRail?.visibility = if (landscapeRailVisible) View.VISIBLE else View.GONE
 
-        // Apply active tab & restore live runtime state (server + cast session survive rotation!)
-        tabLayout.getTabAt(activeTabIndex.coerceIn(0, 6))?.select()
+        // Apply active view, context help banner, manual content, and live runtime state
+        selectView(activeTabIndex.coerceIn(0, 7))
+        updateContextHelpUi()
+        renderManualContent("")
         syncServerUi(appState.dashHubServer.isRunning, appState.dashHubServer.lanUrl)
         val snap = appState.castClient.getStatusSnapshot()
         syncConnectionUi(snap.connected, snap.host)
 
-        // Populate existing debug.log and attach live listeners
         val recent = appState.logStore.readRecent(300)
         tvLogConsole.text = if (recent.isEmpty()) "" else recent.joinToString("\n") + "\n"
         svLog.post { svLog.fullScroll(View.FOCUS_DOWN) }
@@ -202,7 +256,6 @@ class MainActivity : AppCompatActivity() {
         appState.layoutStore.saveUiViewState(profile.orientation, activeTabIndex)
         tvSubtitle.text = profile.summaryLabel()
 
-        // One-time startup actions (skipped on orientation rotation!)
         if (appState.startupInitialized.compareAndSet(false, true)) {
             appState.logStore.log(
                 "Nest Hub Custom OS Android v${BuildConfig.VERSION_NAME} gestartet — ${profile.summaryLabel()}.",
@@ -228,6 +281,8 @@ class MainActivity : AppCompatActivity() {
         outState.putString(KEY_EDIT_WIDGET_ID, editingWidgetId)
         outState.putString(KEY_EDIT_SCRIPT_ID, editingScriptId)
         outState.putInt(KEY_SCROLL_Y, svMainContent.scrollY)
+        outState.putBoolean(KEY_SHOW_HELP, showContextHelp)
+        outState.putBoolean(KEY_RAIL_VISIBLE, landscapeRailVisible)
     }
 
     private fun currentResponsiveProfile(cfg: DashboardLayoutConfig): ResponsiveProfile {
@@ -240,6 +295,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindViews() {
+        drawerLayout = findViewById(R.id.drawerLayout)
+        navView = findViewById(R.id.navView)
+        btnMenuDrawer = findViewById(R.id.btnMenuDrawer)
+        btnToggleHelp = findViewById(R.id.btnToggleHelp)
+        svLandscapeNavRail = findViewById(R.id.svLandscapeNavRail)
+        llLandscapeNavRail = findViewById(R.id.llLandscapeNavRail)
+
+        cardContextHelp = findViewById(R.id.cardContextHelp)
+        tvContextHelpTitle = findViewById(R.id.tvContextHelpTitle)
+        tvContextHelpBody = findViewById(R.id.tvContextHelpBody)
+        etManualFilter = findViewById(R.id.etManualFilter)
+        llManualContent = findViewById(R.id.llManualContent)
+
         tvSubtitle = findViewById(R.id.tvSubtitle)
         tvUpdateBadge = findViewById(R.id.tvUpdateBadge)
         tabLayout = findViewById(R.id.tabLayout)
@@ -314,8 +382,8 @@ class MainActivity : AppCompatActivity() {
         spDevices.adapter = deviceAdapter
     }
 
-    private fun setupTabs() {
-        val tabViews = listOf<View>(
+    private fun setupTabsAndLeftNav() {
+        tabViews = listOf(
             findViewById(R.id.tabSoftware),
             findViewById(R.id.tabPreview),
             findViewById(R.id.tabEditor),
@@ -323,31 +391,180 @@ class MainActivity : AppCompatActivity() {
             findViewById(R.id.tabScripts),
             findViewById(R.id.tabDiagnostics),
             findViewById(R.id.tabUpdate),
+            findViewById(R.id.tabManual),
         )
-        listOf("Software-Modus", "Preview", "Editor", "Backup", "Skripte", "Diagnose", "Update").forEach { title ->
+        navTitles.forEach { title ->
             tabLayout.addTab(tabLayout.newTab().setText(title))
         }
         tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab) {
-                activeTabIndex = tab.position
-                tabViews.forEachIndexed { idx, view ->
-                    view.visibility = if (idx == tab.position) View.VISIBLE else View.GONE
+                if (!suppressTabSelection) {
+                    selectView(tab.position)
                 }
-                if (tab.position == 1) {
-                    ensureAndLoadLandscapePreview(forceReload = !previewLoaded)
-                } else if (tab.position == 3) {
-                    if (etBackupHost.text.isNullOrBlank() && !etHost.text.isNullOrBlank()) {
-                        etBackupHost.setText(etHost.text.toString().trim())
-                    }
-                    refreshBackupList()
-                }
-                val profile = currentResponsiveProfile(appState.layoutStore.getLayout())
-                appState.layoutStore.saveUiViewState(profile.orientation, activeTabIndex)
             }
 
             override fun onTabUnselected(tab: TabLayout.Tab) = Unit
             override fun onTabReselected(tab: TabLayout.Tab) = Unit
         })
+
+        // Left Drawer NavigationView handler
+        navView.setNavigationItemSelectedListener { item ->
+            val idx = navMenuIds.indexOf(item.itemId)
+            if (idx >= 0) {
+                selectView(idx)
+            }
+            drawerLayout.closeDrawer(GravityCompat.START)
+            true
+        }
+
+        // Build collapsible Landscape Left Sidebar buttons when in Landscape layout
+        llLandscapeNavRail?.let { rail ->
+            rail.removeAllViews()
+            landscapeNavButtons.clear()
+            val density = resources.displayMetrics.density
+            navTitles.forEachIndexed { idx, title ->
+                val btn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    text = "${idx + 1}. $title"
+                    textSize = 11.5f
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    isAllCaps = false
+                    insetTop = 0
+                    insetBottom = 0
+                    setPadding((10 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        (38 * density).toInt(),
+                    ).apply { bottomMargin = (5 * density).toInt() }
+                    setOnClickListener { selectView(idx) }
+                }
+                landscapeNavButtons.add(btn)
+                rail.addView(btn)
+            }
+        }
+    }
+
+    private fun selectView(index: Int) {
+        val safeIdx = index.coerceIn(0, tabViews.lastIndex)
+        activeTabIndex = safeIdx
+        tabViews.forEachIndexed { idx, view ->
+            view.visibility = if (idx == safeIdx) View.VISIBLE else View.GONE
+        }
+
+        // Sync TabLayout, NavigationView, and Landscape Left Sidebar highlight
+        suppressTabSelection = true
+        tabLayout.getTabAt(safeIdx)?.select()
+        suppressTabSelection = false
+        navView.setCheckedItem(navMenuIds[safeIdx])
+        landscapeNavButtons.forEachIndexed { idx, btn ->
+            if (idx == safeIdx) {
+                btn.setBackgroundColor(getColor(R.color.primary_btn))
+                btn.setTextColor(getColor(R.color.text_primary))
+            } else {
+                btn.setBackgroundColor(getColor(R.color.surface_dark))
+                btn.setTextColor(getColor(R.color.text_muted))
+            }
+        }
+
+        // View-specific hooks
+        when (safeIdx) {
+            HelpGuideCatalog.VIEW_PREVIEW -> ensureAndLoadLandscapePreview(forceReload = !previewLoaded)
+            HelpGuideCatalog.VIEW_BACKUP -> {
+                if (etBackupHost.text.isNullOrBlank() && !etHost.text.isNullOrBlank()) {
+                    etBackupHost.setText(etHost.text.toString().trim())
+                }
+                refreshBackupList()
+            }
+            HelpGuideCatalog.VIEW_MANUAL -> renderManualContent(etManualFilter.text.toString())
+        }
+
+        updateContextHelpUi()
+        val profile = currentResponsiveProfile(appState.layoutStore.getLayout())
+        appState.layoutStore.saveUiViewState(profile.orientation, activeTabIndex)
+    }
+
+    private fun updateContextHelpUi() {
+        val guide = HelpGuideCatalog.getGuide(activeTabIndex)
+        if (showContextHelp) {
+            cardContextHelp.visibility = View.VISIBLE
+            tvContextHelpTitle.text = "ℹ Hilfe: ${guide.title}"
+            tvContextHelpBody.text = guide.formatForContextBox()
+            btnToggleHelp.text = "? Hilfe: AN"
+            btnToggleHelp.setTextColor(getColor(R.color.status_ok))
+        } else {
+            cardContextHelp.visibility = View.GONE
+            btnToggleHelp.text = "? Hilfe"
+            btnToggleHelp.setTextColor(getColor(R.color.accent_blue))
+        }
+    }
+
+    private fun renderManualContent(filterQuery: String) {
+        val matches = HelpGuideCatalog.searchManual(filterQuery)
+        llManualContent.removeAllViews()
+        val density = resources.displayMetrics.density
+        val pad = (10 * density).toInt()
+        val gap = (8 * density).toInt()
+
+        if (matches.isEmpty()) {
+            llManualContent.addView(
+                TextView(this).apply {
+                    text = "Keine Treffer im Benutzerhandbuch für '$filterQuery'."
+                    setTextColor(getColor(R.color.text_muted))
+                    textSize = 12f
+                },
+            )
+            return
+        }
+
+        matches.forEach { guide ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(getColor(R.color.surface_dark))
+                setPadding(pad, pad, pad, pad)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = gap }
+            }
+
+            val hdrRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val titleTv = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                text = "${guide.viewIndex + 1}. ${guide.title}"
+                setTextColor(getColor(R.color.accent_blue))
+                textSize = 13f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+            hdrRow.addView(titleTv)
+
+            if (guide.viewIndex != HelpGuideCatalog.VIEW_MANUAL) {
+                val jumpBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    text = "Öffnen"
+                    textSize = 11f
+                    minWidth = 0
+                    minimumWidth = 0
+                    insetTop = 0
+                    insetBottom = 0
+                    setPadding((8 * density).toInt(), (2 * density).toInt(), (8 * density).toInt(), (2 * density).toInt())
+                    setTextColor(getColor(R.color.status_ok))
+                    setOnClickListener { selectView(guide.viewIndex) }
+                }
+                hdrRow.addView(jumpBtn)
+            }
+
+            val bodyTv = TextView(this).apply {
+                text = guide.formatForContextBox()
+                setTextColor(getColor(R.color.text_primary))
+                textSize = 12f
+                setPadding(0, (6 * density).toInt(), 0, 0)
+            }
+
+            card.addView(hdrRow)
+            card.addView(bodyTv)
+            llManualContent.addView(card)
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
@@ -359,7 +576,6 @@ class MainActivity : AppCompatActivity() {
             loadWithOverviewMode = true
         }
         wvLandscapePreview.webViewClient = WebViewClient()
-        // Prevent parent ScrollView from stealing vertical/horizontal touch drags inside Drag-and-Drop canvas
         wvLandscapePreview.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> v.parent?.requestDisallowInterceptTouchEvent(true)
@@ -467,6 +683,45 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
+        // 3-Bar Hamburger Menu Icon: toggles left sidebar in Landscape or opens Drawer in Portrait
+        btnMenuDrawer.setOnClickListener {
+            val rail = svLandscapeNavRail
+            if (rail != null) {
+                landscapeRailVisible = rail.visibility != View.VISIBLE
+                rail.visibility = if (landscapeRailVisible) View.VISIBLE else View.GONE
+            } else {
+                if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                    drawerLayout.closeDrawer(GravityCompat.START)
+                } else {
+                    drawerLayout.openDrawer(GravityCompat.START)
+                }
+            }
+        }
+
+        // Per-view Context Help Toggle + Context Box buttons
+        btnToggleHelp.setOnClickListener {
+            showContextHelp = !showContextHelp
+            updateContextHelpUi()
+            savePreferences()
+        }
+        findViewById<MaterialButton>(R.id.btnHideContextHelp).setOnClickListener {
+            showContextHelp = false
+            updateContextHelpUi()
+            savePreferences()
+        }
+        findViewById<MaterialButton>(R.id.btnOpenFullManual).setOnClickListener {
+            selectView(HelpGuideCatalog.VIEW_MANUAL)
+        }
+
+        // Live search filter inside the User Manual view
+        etManualFilter.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                renderManualContent(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+
         // Header & Log
         findViewById<MaterialButton>(R.id.btnHeaderUpdate).setOnClickListener { runUpdateCheck() }
         findViewById<MaterialButton>(R.id.btnCheckUpdate).setOnClickListener { runUpdateCheck() }
@@ -1170,6 +1425,8 @@ class MainActivity : AppCompatActivity() {
         cbKeepAlive.isChecked = prefs.getBoolean("keep_alive", true)
         etKeepAliveSec.setText(prefs.getInt("keep_alive_sec", 480).toString())
         cbAutoUpdate.isChecked = prefs.getBoolean("auto_update", true)
+        showContextHelp = prefs.getBoolean("show_gui_help", false)
+        landscapeRailVisible = prefs.getBoolean("landscape_rail_visible", true)
     }
 
     private fun savePreferences() {
@@ -1186,6 +1443,8 @@ class MainActivity : AppCompatActivity() {
             .putBoolean("keep_alive", cbKeepAlive.isChecked)
             .putInt("keep_alive_sec", etKeepAliveSec.text.toString().toIntOrNull() ?: 480)
             .putBoolean("auto_update", cbAutoUpdate.isChecked)
+            .putBoolean("show_gui_help", showContextHelp)
+            .putBoolean("landscape_rail_visible", landscapeRailVisible)
             .apply()
     }
 
@@ -1198,7 +1457,6 @@ class MainActivity : AppCompatActivity() {
         appState.scriptManager.removeListener(scriptsListener)
         appState.uiCallbacks = null
 
-        // Only tear down Cast/DashHub services on real app exit — keep alive across Portrait/Landscape rotation!
         if (!isChangingConfigurations && isFinishing) {
             appState.discoveryManager.stopDiscovery()
             appState.castClient.disconnect()
@@ -1213,5 +1471,7 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_EDIT_WIDGET_ID = "edit_widget_id"
         private const val KEY_EDIT_SCRIPT_ID = "edit_script_id"
         private const val KEY_SCROLL_Y = "scroll_y"
+        private const val KEY_SHOW_HELP = "show_help"
+        private const val KEY_RAIL_VISIBLE = "rail_visible"
     }
 }
