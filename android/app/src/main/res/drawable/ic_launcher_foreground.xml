@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Nest Hub screen bezel -->
+    <path
+        android:fillColor="#58A6FF"
+        android:pathData="M24,30h60c3.3,0 6,2.7 6,6v34c0,3.3 -2.7,6 -6,6h-60c-3.3,0 -6,-2.7 -6,-6v-34c0,-3.3 2.7,-6 6,-6z" />
+    <!-- Inner dark display -->
+    <path
+        android:fillColor="#0D1117"
+        android:pathData="M27,34h54v36h-54z" />
+    <!-- Cast waves inside display -->
+    <path
+        android:fillColor="#3FB950"
+        android:pathData="M33,61v4h4c0,-2.2 -1.8,-4 -4,-4zM33,55v3c3.9,0 7,3.1 7,7h3c0,-5.5 -4.5,-10 -10,-10zM33,49v3c7.2,0 13,5.8 13,13h3c0,-8.8 -7.2,-16 -16,-16z" />
+    <!-- Dashboard tiles -->
+    <path
+        android:fillColor="#58A6FF"
+        android:pathData="M54,40h22v10h-22zM54,54h10v10h-10zM66,54h10v10h-10z" />
+    <!-- Stand -->
+    <path
+        android:fillColor="#8B949E"
+        android:pathData="M42,78h24l4,6h-32z" />
+</vector>

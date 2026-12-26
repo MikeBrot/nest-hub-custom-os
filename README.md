@@ -43,3 +43,24 @@ pytest -v
 - `src/nest_hub_os/logger.py` — Thread-sicherer `debug.log`-Logger & Live-Tailer
 - `scripts/omachi_linux_setup.sh` — OMACHI/Omarchy-Linux Setup- & Diagnose-Skript
 - `tests/test_nest_hub_os.py` — Automatisierte Tests für alle Module
+- `android/` — Native Android-App (Kotlin, Cast V2 TLS / DashCast, mDNS/NSD, DashHub-HTTP-Server, GitHub-Updater & Live-`debug.log`)
+
+## Android-App (APK)
+
+Unter `android/` befindet sich die native Android-Implementierung (`de.mikebrot.nesthubos`, Android 8.0+ / API 26–35) mit identischem Funktionsumfang im **Software-Modus (DashHub / Cast V2)**:
+
+- **mDNS/NSD-Gerätesuche** (`_googlecast._tcp.` via `NsdManager` + `MulticastLock`) & direkte IP/Port-Verbindung
+- **Natives Google Cast V2 TLS-Protokoll** (`CastV2Proto` + `NestHubCastClient`) inkl. DashCast (`84912283`), Keep-Alive, Lautstärke/Mute und App-Stopp
+- **Integrierter LAN-DashHub-Webserver** (`1024×600`, Live-Android-Telemetrie `/api/stats`, `/health`, optionale Iframe-URL)
+- **GitHub-Selbst-Update** (`main`-Branch-Prüfung & direkter Release-APK-Download/Install via `FileProvider`)
+- **Sequentielle Netzwerk-Diagnose** & Live-`debug.log`-Konsole
+
+### APK selbst bauen
+
+```bash
+cd android
+gradle --no-daemon testDebugUnitTest assembleRelease
+# Fertige signierte APK:
+# android/app/build/outputs/apk/release/app-release.apk
+```
+
