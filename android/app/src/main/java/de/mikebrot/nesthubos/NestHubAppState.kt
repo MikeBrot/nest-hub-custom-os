@@ -29,6 +29,13 @@ class NestHubAppState private constructor(appContext: Context) {
     val discoveryManager = CastDiscoveryManager(context, logStore)
     val updater = GitHubUpdater(logStore)
     val diagnostics = DiagnosticsRunner(logStore)
+    val backupDir: File = File(context.getExternalFilesDir(null) ?: context.filesDir, "backups").apply { mkdirs() }
+    val backupManager: NestHubBackupManager = NestHubBackupManager(
+        defaultBackupDir = backupDir,
+        appFilesDir = context.filesDir,
+        logger = logStore,
+        castStatusProvider = { castClient.getStatusSnapshot() },
+    )
 
     @Volatile var uiCallbacks: RuntimeUiCallbacks? = null
     val startupInitialized = AtomicBoolean(false)

@@ -967,4 +967,216 @@
                 android:textColor="@color/text_primary" />
         </LinearLayout>
     </LinearLayout>
+
+    <!-- TAB 6: Visueller 1024x600 Landscape-Editor & Drag-and-Drop-Preview -->
+    <LinearLayout
+        android:id="@+id/tabPreview"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/panel_dark"
+        android:orientation="vertical"
+        android:padding="@dimen/panel_padding"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Visuelle Landscape-Vorschau (1024×600 Drag &amp; Drop)"
+            android:textColor="@color/accent_blue"
+            android:textSize="@dimen/section_title_sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvPreviewUrl"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Starte lokalen DashHub-Server für Echtzeit-Vorschau..."
+            android:textColor="@color/text_muted"
+            android:textSize="11sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPreviewReload"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:text="Vorschau neu laden"
+                android:textColor="@color/text_primary"
+                android:textSize="11sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPreviewPushCast"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="Live auf Nest Hub senden"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <WebView
+            android:id="@+id/wvLandscapePreview"
+            android:layout_width="match_parent"
+            android:layout_height="390dp"
+            android:layout_marginTop="8dp"
+            android:background="@color/console_bg" />
+    </LinearLayout>
+
+    <!-- TAB 7: WLAN-Betriebssystem-Backup (OS-Dump & Snapshot) -->
+    <LinearLayout
+        android:id="@+id/tabBackup"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/panel_dark"
+        android:orientation="vertical"
+        android:padding="@dimen/panel_padding"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="WLAN-Betriebssystem-Backup (OS-Snapshot / Image-Stream)"
+            android:textColor="@color/accent_blue"
+            android:textSize="@dimen/section_title_sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Sichert Nest-Hub-Systemdaten über WLAN (Port 8008/8009 + Custom-OS-Konfig als .zip) oder streamt ein vollständiges OS-Image (.img/.tar.gz) von einer Custom-OS LAN-Backup-URL."
+            android:textColor="@color/text_muted"
+            android:textSize="11sp" />
+
+        <Spinner
+            android:id="@+id/spBackupMode"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/input_height"
+            android:layout_marginTop="8dp"
+            android:background="@color/surface_dark"
+            android:padding="8dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/etBackupHost"
+                android:layout_width="0dp"
+                android:layout_height="@dimen/input_height"
+                android:layout_weight="1"
+                android:background="@color/surface_dark"
+                android:hint="Nest Hub IP (z. B. 192.168.178.50)"
+                android:inputType="textUri"
+                android:paddingHorizontal="10dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="13sp" />
+
+            <EditText
+                android:id="@+id/etBackupPort"
+                android:layout_width="74dp"
+                android:layout_height="@dimen/input_height"
+                android:layout_marginStart="6dp"
+                android:background="@color/surface_dark"
+                android:hint="8008"
+                android:inputType="number"
+                android:paddingHorizontal="10dp"
+                android:text="8008"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <EditText
+            android:id="@+id/etBackupImageUrl"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/input_height"
+            android:layout_marginTop="6dp"
+            android:background="@color/surface_dark"
+            android:hint="Custom-OS Image-URL (nur für Image-Stream, z. B. http://192.168.178.50:8080/os.img)"
+            android:inputType="textUri"
+            android:paddingHorizontal="10dp"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_muted"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/etBackupDir"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/input_height"
+            android:layout_marginTop="6dp"
+            android:background="@color/surface_dark"
+            android:hint="Lokaler Zielordner für Backups"
+            android:inputType="textUri"
+            android:paddingHorizontal="10dp"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_muted"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnStartBackup"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="WLAN-Backup starten" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCancelBackup"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="Abbrechen"
+                android:textColor="@color/status_err" />
+        </LinearLayout>
+
+        <ProgressBar
+            android:id="@+id/pbBackup"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="12dp"
+            android:layout_marginTop="8dp"
+            android:max="100"
+            android:progress="0" />
+
+        <TextView
+            android:id="@+id/tvBackupStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Status: Bereit (0%)"
+            android:textColor="@color/accent_blue"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Gespeicherte lokale Backups"
+            android:textColor="@color/accent_blue"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/llBackupList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="vertical" />
+    </LinearLayout>
 </FrameLayout>

@@ -1,16 +1,21 @@
 package de.mikebrot.nesthubos
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
@@ -19,6 +24,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.tabs.TabLayout
+import java.io.File
 import java.util.Locale
 import java.util.UUID
 
@@ -66,6 +72,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etWidgetUrl: EditText
     private lateinit var spWidgetScript: Spinner
 
+    // Visual Landscape Preview views
+    private lateinit var tvPreviewUrl: TextView
+    private lateinit var wvLandscapePreview: WebView
+
+    // WLAN OS-Backup views
+    private lateinit var spBackupMode: Spinner
+    private lateinit var etBackupHost: EditText
+    private lateinit var etBackupPort: EditText
+    private lateinit var etBackupImageUrl: EditText
+    private lateinit var etBackupDir: EditText
+    private lateinit var btnStartBackup: MaterialButton
+    private lateinit var pbBackup: ProgressBar
+    private lateinit var tvBackupStatus: TextView
+    private lateinit var llBackupList: LinearLayout
+
     // Scripts views
     private lateinit var spScripts: Spinner
     private lateinit var etScriptName: EditText
@@ -94,6 +115,7 @@ class MainActivity : AppCompatActivity() {
     private var editingScriptId: String? = null
     private var activeTabIndex: Int = 0
     private var suppressResponsiveSpinnerCallbacks = false
+    private var previewLoaded = false
 
     private val accentColors = listOf(
         "#58A6FF" to "Blau (#58A6FF)",
@@ -137,6 +159,8 @@ class MainActivity : AppCompatActivity() {
         setupTabs()
         setupEditorSpinners()
         setupScriptSpinners()
+        setupPreviewWebView()
+        setupBackupControls()
         loadPreferences()
 
         // Restore active tab, editing widget/script & scroll position across rotation OR cold restart
@@ -150,7 +174,7 @@ class MainActivity : AppCompatActivity() {
         setupListeners()
 
         // Apply active tab & restore live runtime state (server + cast session survive rotation!)
-        tabLayout.getTabAt(activeTabIndex.coerceIn(0, 4))?.select()
+        tabLayout.getTabAt(activeTabIndex.coerceIn(0, 6))?.select()
         syncServerUi(appState.dashHubServer.isRunning, appState.dashHubServer.lanUrl)
         val snap = appState.castClient.getStatusSnapshot()
         syncConnectionUi(snap.connected, snap.host)
@@ -165,8 +189,8 @@ class MainActivity : AppCompatActivity() {
 
         renderEditorWidgetList(savedLayout)
         refreshScriptSpinners(appState.scriptManager.listScripts())
+        refreshBackupList()
 
-        // Restore any in-progress widget edit after rotation
         editingWidgetId?.let { id ->
             savedLayout.widgets.firstOrNull { it.id == id }?.let { loadWidgetIntoForm(it) }
         }
@@ -253,6 +277,19 @@ class MainActivity : AppCompatActivity() {
         etWidgetUrl = findViewById(R.id.etWidgetUrl)
         spWidgetScript = findViewById(R.id.spWidgetScript)
 
+        tvPreviewUrl = findViewById(R.id.tvPreviewUrl)
+        wvLandscapePreview = findViewById(R.id.wvLandscapePreview)
+
+        spBackupMode = findViewById(R.id.spBackupMode)
+        etBackupHost = findViewById(R.id.etBackupHost)
+        etBackupPort = findViewById(R.id.etBackupPort)
+        etBackupImageUrl = findViewById(R.id.etBackupImageUrl)
+        etBackupDir = findViewById(R.id.etBackupDir)
+        btnStartBackup = findViewById(R.id.btnStartBackup)
+        pbBackup = findViewById(R.id.pbBackup)
+        tvBackupStatus = findViewById(R.id.tvBackupStatus)
+        llBackupList = findViewById(R.id.llBackupList)
+
         spScripts = findViewById(R.id.spScripts)
         etScriptName = findViewById(R.id.etScriptName)
         spScriptType = findViewById(R.id.spScriptType)
@@ -280,12 +317,14 @@ class MainActivity : AppCompatActivity() {
     private fun setupTabs() {
         val tabViews = listOf<View>(
             findViewById(R.id.tabSoftware),
+            findViewById(R.id.tabPreview),
             findViewById(R.id.tabEditor),
+            findViewById(R.id.tabBackup),
             findViewById(R.id.tabScripts),
             findViewById(R.id.tabDiagnostics),
             findViewById(R.id.tabUpdate),
         )
-        listOf("Software-Modus", "Editor", "Skripte", "Diagnose", "Update").forEach { title ->
+        listOf("Software-Modus", "Preview", "Editor", "Backup", "Skripte", "Diagnose", "Update").forEach { title ->
             tabLayout.addTab(tabLayout.newTab().setText(title))
         }
         tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
@@ -294,6 +333,14 @@ class MainActivity : AppCompatActivity() {
                 tabViews.forEachIndexed { idx, view ->
                     view.visibility = if (idx == tab.position) View.VISIBLE else View.GONE
                 }
+                if (tab.position == 1) {
+                    ensureAndLoadLandscapePreview(forceReload = !previewLoaded)
+                } else if (tab.position == 3) {
+                    if (etBackupHost.text.isNullOrBlank() && !etHost.text.isNullOrBlank()) {
+                        etBackupHost.setText(etHost.text.toString().trim())
+                    }
+                    refreshBackupList()
+                }
                 val profile = currentResponsiveProfile(appState.layoutStore.getLayout())
                 appState.layoutStore.saveUiViewState(profile.orientation, activeTabIndex)
             }
@@ -301,6 +348,59 @@ class MainActivity : AppCompatActivity() {
             override fun onTabUnselected(tab: TabLayout.Tab) = Unit
             override fun onTabReselected(tab: TabLayout.Tab) = Unit
         })
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+    private fun setupPreviewWebView() {
+        wvLandscapePreview.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            useWideViewPort = true
+            loadWithOverviewMode = true
+        }
+        wvLandscapePreview.webViewClient = WebViewClient()
+        // Prevent parent ScrollView from stealing vertical/horizontal touch drags inside Drag-and-Drop canvas
+        wvLandscapePreview.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> v.parent?.requestDisallowInterceptTouchEvent(true)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            false
+        }
+    }
+
+    private fun ensureAndLoadLandscapePreview(forceReload: Boolean) {
+        if (!appState.dashHubServer.isRunning) {
+            appState.dashHubServer.title = etDashTitle.text.toString().ifBlank { "Nest Hub DashHub" }
+            val port = etDashPort.text.toString().toIntOrNull() ?: 8765
+            try {
+                val url = appState.dashHubServer.start(port)
+                syncServerUi(true, url)
+                if (etCastUrl.text.isNullOrBlank()) etCastUrl.setText(url)
+            } catch (e: Exception) {
+                tvPreviewUrl.text = "Server-Fehler: ${e.message}"
+                return
+            }
+        }
+        val localEditorUrl = "http://127.0.0.1:${appState.dashHubServer.boundPort}/editor"
+        val lanEditorUrl = "${appState.dashHubServer.lanUrl.trimEnd('/')}/editor"
+        tvPreviewUrl.text = "Live-Editor: $lanEditorUrl (Drag & Drop synchronisiert sofort mit dem Nest Hub)"
+        if (forceReload || wvLandscapePreview.url != localEditorUrl) {
+            wvLandscapePreview.loadUrl(localEditorUrl)
+            previewLoaded = true
+        }
+    }
+
+    private fun setupBackupControls() {
+        spBackupMode.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            listOf(
+                "WLAN OS-Snapshot (Stock Nest Hub Port 8008/8009 -> .zip)",
+                "Custom-OS Image-Stream (LAN HTTP/HTTPS URL -> .img)",
+            ),
+        )
+        etBackupDir.setText(appState.backupDir.absolutePath)
     }
 
     private fun setupEditorSpinners() {
@@ -377,6 +477,29 @@ class MainActivity : AppCompatActivity() {
             appState.logStore.log("debug.log geleert.", "INFO", "GUI")
         }
 
+        // Visual Preview listeners
+        findViewById<MaterialButton>(R.id.btnPreviewReload).setOnClickListener {
+            ensureAndLoadLandscapePreview(forceReload = true)
+        }
+        findViewById<MaterialButton>(R.id.btnPreviewPushCast).setOnClickListener {
+            ensureAndLoadLandscapePreview(forceReload = false)
+            val url = appState.dashHubServer.lanUrl
+            etCastUrl.setText(url)
+            appState.bgExecutor.execute {
+                try {
+                    appState.castClient.castDashboardUrl(url, force = true)
+                } catch (e: Exception) {
+                    appState.logStore.log("Live-Sync Cast fehlgeschlagen: ${e.message}", "ERROR", "CAST")
+                }
+            }
+        }
+
+        // WLAN Backup listeners
+        btnStartBackup.setOnClickListener { onStartBackup() }
+        findViewById<MaterialButton>(R.id.btnCancelBackup).setOnClickListener {
+            appState.backupManager.cancel()
+        }
+
         // Software-Modus (Cast & DashHub)
         spDevices.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -384,6 +507,7 @@ class MainActivity : AppCompatActivity() {
                     val dev = discoveredDevices[position]
                     etHost.setText(dev.host)
                     etPort.setText(dev.port.toString())
+                    etBackupHost.setText(dev.host)
                 }
             }
 
@@ -404,6 +528,7 @@ class MainActivity : AppCompatActivity() {
                         if (etHost.text.isNullOrBlank()) {
                             etHost.setText(first.host)
                             etPort.setText(first.port.toString())
+                            etBackupHost.setText(first.host)
                         }
                     }
                     deviceAdapter.notifyDataSetChanged()
@@ -414,6 +539,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.btnConnect).setOnClickListener {
             val host = etHost.text.toString().trim()
             val port = etPort.text.toString().toIntOrNull() ?: 8009
+            if (etBackupHost.text.isNullOrBlank()) etBackupHost.setText(host)
             savePreferences()
             appState.bgExecutor.execute {
                 try {
@@ -662,6 +788,125 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---- WLAN Backup Handlers -----------------------------------------------
+
+    private fun onStartBackup() {
+        if (appState.backupManager.isRunning) {
+            Toast.makeText(this, "Backup läuft bereits.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val modeIdx = spBackupMode.selectedItemPosition
+        val targetDir = File(etBackupDir.text.toString().trim().ifEmpty { appState.backupDir.absolutePath })
+        val host = etBackupHost.text.toString().trim().ifEmpty { etHost.text.toString().trim() }
+        val port = etBackupPort.text.toString().toIntOrNull() ?: 8008
+        val imageUrl = etBackupImageUrl.text.toString().trim()
+
+        btnStartBackup.isEnabled = false
+        pbBackup.progress = 0
+        tvBackupStatus.text = "Status: Starte WLAN-Backup..."
+        tvBackupStatus.setTextColor(getColor(R.color.accent_blue))
+
+        appState.bgExecutor.execute {
+            val result = try {
+                if (modeIdx == 0) {
+                    appState.backupManager.createWifiDeviceSnapshot(
+                        host = host,
+                        eurekaPort = port,
+                        targetDir = targetDir,
+                    ) { p ->
+                        runOnUiThread {
+                            pbBackup.progress = p.percent
+                            tvBackupStatus.text = "${p.percent}% · ${p.stepTitle} (${formatBytes(p.bytesWritten)})"
+                        }
+                    }
+                } else {
+                    appState.backupManager.streamCustomOsImage(
+                        imageUrl = imageUrl,
+                        targetDir = targetDir,
+                    ) { p ->
+                        runOnUiThread {
+                            pbBackup.progress = p.percent
+                            val speed = String.format(Locale.US, "%.2f MB/s", p.speedMbps)
+                            tvBackupStatus.text = "${p.percent}% · ${p.stepTitle} (${formatBytes(p.bytesWritten)} · $speed)"
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                BackupResult(false, "", "", 0L, "", emptyList(), "Fehler: ${e.message}")
+            }
+
+            runOnUiThread {
+                btnStartBackup.isEnabled = true
+                pbBackup.progress = if (result.success) 100 else 0
+                tvBackupStatus.text = if (result.success) {
+                    "Fertig (100%): ${result.fileName} (${formatBytes(result.sizeBytes)})"
+                } else {
+                    result.detail
+                }
+                tvBackupStatus.setTextColor(getColor(if (result.success) R.color.status_ok else R.color.status_err))
+                refreshBackupList()
+            }
+        }
+    }
+
+    private fun refreshBackupList() {
+        val dir = File(etBackupDir.text.toString().trim().ifEmpty { appState.backupDir.absolutePath })
+        val backups = appState.backupManager.listBackups(dir)
+        llBackupList.removeAllViews()
+        val density = resources.displayMetrics.density
+        val pad = (8 * density).toInt()
+
+        if (backups.isEmpty()) {
+            llBackupList.addView(
+                TextView(this).apply {
+                    text = "Noch keine lokalen Backups in ${dir.absolutePath}"
+                    setTextColor(getColor(R.color.text_muted))
+                    textSize = 11f
+                },
+            )
+            return
+        }
+
+        backups.forEach { item ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(getColor(R.color.surface_dark))
+                setPadding(pad, pad, pad, pad)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = (6 * density).toInt() }
+            }
+            val tv = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                text = "${item.file.name}\n${formatBytes(item.sizeBytes)} · ${item.modifiedAt}"
+                setTextColor(getColor(R.color.text_primary))
+                textSize = 11f
+            }
+            val delBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = "✕"
+                textSize = 12f
+                minWidth = 0
+                minimumWidth = 0
+                setTextColor(getColor(R.color.status_err))
+                setOnClickListener {
+                    appState.backupManager.deleteBackup(item.file)
+                    refreshBackupList()
+                }
+            }
+            row.addView(tv)
+            row.addView(delBtn)
+            llBackupList.addView(row)
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes >= 1024L * 1024L -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+        else -> "$bytes B"
+    }
+
     private fun syncServerUi(running: Boolean, url: String) {
         if (running) {
             btnToggleServer.text = "DashHub stoppen"
@@ -730,12 +975,8 @@ class MainActivity : AppCompatActivity() {
             val label = TextView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 val statusTag = if (widget.enabled) "" else " [AUS]"
-                val spanInfo = if (clampedSpan != widget.colSpan) {
-                    "Breite ${widget.colSpan}→$clampedSpan"
-                } else {
-                    "Breite $clampedSpan"
-                }
-                text = "${idx + 1}. ${widget.title}$statusTag\n[${widget.type}] · $spanInfo"
+                val sizeTag = "${clampedSpan}×${widget.rowSpan}"
+                text = "${idx + 1}. ${widget.title}$statusTag\n[${widget.type}] · Größe $sizeTag"
                 setTextColor(getColor(if (widget.enabled) R.color.text_primary else R.color.text_muted))
                 textSize = 12f
             }
@@ -803,6 +1044,7 @@ class MainActivity : AppCompatActivity() {
             subtitle = etWidgetSubtitle.text.toString().trim(),
             accentColor = color,
             colSpan = span,
+            rowSpan = 1,
             url = etWidgetUrl.text.toString().trim(),
             scriptId = linkedScriptId,
             enabled = cbWidgetEnabled.isChecked,
@@ -915,8 +1157,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadPreferences() {
         val prefs = getSharedPreferences("nest_hub_os_prefs", MODE_PRIVATE)
-        etHost.setText(prefs.getString("host", ""))
+        val savedHost = prefs.getString("host", "").orEmpty()
+        etHost.setText(savedHost)
         etPort.setText(prefs.getInt("port", 8009).toString())
+        etBackupHost.setText(prefs.getString("backup_host", savedHost))
+        etBackupPort.setText(prefs.getInt("backup_port", 8008).toString())
+        etBackupImageUrl.setText(prefs.getString("backup_image_url", ""))
         etDashTitle.setText(prefs.getString("dash_title", "Nest Hub DashHub"))
         etDashPort.setText(prefs.getInt("dash_port", 8765).toString())
         etDashIframe.setText(prefs.getString("dash_iframe", ""))
@@ -930,6 +1176,9 @@ class MainActivity : AppCompatActivity() {
         getSharedPreferences("nest_hub_os_prefs", MODE_PRIVATE).edit()
             .putString("host", etHost.text.toString().trim())
             .putInt("port", etPort.text.toString().toIntOrNull() ?: 8009)
+            .putString("backup_host", etBackupHost.text.toString().trim())
+            .putInt("backup_port", etBackupPort.text.toString().toIntOrNull() ?: 8008)
+            .putString("backup_image_url", etBackupImageUrl.text.toString().trim())
             .putString("dash_title", etDashTitle.text.toString().trim())
             .putInt("dash_port", etDashPort.text.toString().toIntOrNull() ?: 8765)
             .putString("dash_iframe", etDashIframe.text.toString().trim())

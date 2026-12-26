@@ -12,6 +12,7 @@ data class DashboardWidget(
     val subtitle: String = "",
     val accentColor: String = "#58A6FF",
     val colSpan: Int = 1,
+    val rowSpan: Int = 1,
     val url: String = "",
     val scriptId: String = "",
     val enabled: Boolean = true,
@@ -22,7 +23,8 @@ data class DashboardWidget(
         .put("title", title)
         .put("subtitle", subtitle)
         .put("accentColor", accentColor)
-        .put("colSpan", colSpan.coerceIn(1, 3))
+        .put("colSpan", colSpan.coerceIn(1, 4))
+        .put("rowSpan", rowSpan.coerceIn(1, 2))
         .put("url", url)
         .put("scriptId", scriptId)
         .put("enabled", enabled)
@@ -46,7 +48,8 @@ data class DashboardWidget(
             title = obj.optString("title", "Kachel"),
             subtitle = obj.optString("subtitle", ""),
             accentColor = obj.optString("accentColor", "#58A6FF").ifBlank { "#58A6FF" },
-            colSpan = obj.optInt("colSpan", 1).coerceIn(1, 3),
+            colSpan = obj.optInt("colSpan", 1).coerceIn(1, 4),
+            rowSpan = obj.optInt("rowSpan", 1).coerceIn(1, 2),
             url = obj.optString("url", ""),
             scriptId = obj.optString("scriptId", ""),
             enabled = obj.optBoolean("enabled", true),
@@ -78,7 +81,7 @@ data class DashboardLayoutConfig(
             .put("orientationMode", orientationMode)
             .put("densityMode", densityMode)
             .put("lastOrientation", lastOrientation)
-            .put("lastActiveTab", lastActiveTab.coerceIn(0, 4))
+            .put("lastActiveTab", lastActiveTab.coerceIn(0, 6))
             .put("refreshSeconds", refreshSeconds.coerceIn(5, 300))
             .put("revision", revision)
             .put("widgets", arr)
@@ -89,12 +92,12 @@ data class DashboardLayoutConfig(
         val VALID_DENSITY_MODES = listOf("auto", "compact", "comfortable")
 
         fun defaultWidgets(): List<DashboardWidget> = listOf(
-            DashboardWidget("w-clock", "clock", "UHRZEIT & DATUM", "", "#58A6FF", 1),
-            DashboardWidget("w-host", "host_info", "HOST-GERÄT", "", "#58A6FF", 1),
-            DashboardWidget("w-net", "network", "NETZWERK (LAN)", "DashHub Android Server", "#3FB950", 1),
-            DashboardWidget("w-mem", "memory", "SPEICHER (APP JVM)", "Live /api/stats", "#58A6FF", 1),
-            DashboardWidget("w-bat", "battery", "AKKU / STATUS", "Android Host", "#D29922", 1),
-            DashboardWidget("w-mode", "status", "MODUS", "DashHub / Cast V2 (Responsive)", "#A371F7", 1),
+            DashboardWidget("w-clock", "clock", "UHRZEIT & DATUM", "", "#58A6FF", 1, 1),
+            DashboardWidget("w-host", "host_info", "HOST-GERÄT", "", "#58A6FF", 1, 1),
+            DashboardWidget("w-net", "network", "NETZWERK (LAN)", "DashHub Android Server", "#3FB950", 1, 1),
+            DashboardWidget("w-mem", "memory", "SPEICHER (APP JVM)", "Live /api/stats", "#58A6FF", 1, 1),
+            DashboardWidget("w-bat", "battery", "AKKU / STATUS", "Android Host", "#D29922", 1, 1),
+            DashboardWidget("w-mode", "status", "MODUS", "DashHub / Cast V2 (Responsive)", "#A371F7", 1, 1),
         )
 
         fun fromJson(obj: JSONObject): DashboardLayoutConfig {
@@ -123,7 +126,7 @@ data class DashboardLayoutConfig(
                 orientationMode = orientMode,
                 densityMode = density,
                 lastOrientation = lastOrient,
-                lastActiveTab = obj.optInt("lastActiveTab", 0).coerceIn(0, 4),
+                lastActiveTab = obj.optInt("lastActiveTab", 0).coerceIn(0, 6),
                 refreshSeconds = obj.optInt("refreshSeconds", 15).coerceIn(5, 300),
                 revision = obj.optLong("revision", 1L),
                 widgets = if (parsed.isEmpty()) defaultWidgets() else parsed,
@@ -192,7 +195,7 @@ class DashboardLayoutStore(
 
     fun saveUiViewState(orientation: String, activeTab: Int) {
         val cleanOrient = if (orientation == "portrait") "portrait" else "landscape"
-        val cleanTab = activeTab.coerceIn(0, 4)
+        val cleanTab = activeTab.coerceIn(0, 6)
         synchronized(lock) {
             if (current.lastOrientation == cleanOrient && current.lastActiveTab == cleanTab) return
             val updated = current.copy(lastOrientation = cleanOrient, lastActiveTab = cleanTab)
@@ -235,6 +238,29 @@ class DashboardLayoutStore(
             val item = list.removeAt(idx)
             list.add(target, item)
             cfg.copy(widgets = list)
+        }
+    }
+
+    fun reorderWidget(fromIndex: Int, toIndex: Int): DashboardLayoutConfig {
+        return updateAndPersist("Kachel per Drag&Drop verschoben ($fromIndex -> $toIndex)") { cfg ->
+            val list = cfg.widgets.toMutableList()
+            if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) {
+                return@updateAndPersist cfg
+            }
+            val item = list.removeAt(fromIndex)
+            list.add(toIndex, item)
+            cfg.copy(widgets = list)
+        }
+    }
+
+    fun resizeWidget(widgetId: String, colSpan: Int, rowSpan: Int): DashboardLayoutConfig {
+        val c = colSpan.coerceIn(1, 4)
+        val r = rowSpan.coerceIn(1, 2)
+        return updateAndPersist("Kachel-Größe geändert (id=$widgetId -> ${c}×${r})") { cfg ->
+            val updated = cfg.widgets.map {
+                if (it.id == widgetId) it.copy(colSpan = c, rowSpan = r) else it
+            }
+            cfg.copy(widgets = updated)
         }
     }
 

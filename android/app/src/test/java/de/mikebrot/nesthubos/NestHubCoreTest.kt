@@ -328,4 +328,125 @@ class NestHubCoreTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun testVisualLandscapeEditorReorderResizeAndLiveRoute() {
+        val dir = createTempDirectory("nesthub-editor-v14-test").toFile()
+        val logger = DebugLogStore(File(dir, "debug.log"))
+        val layoutStore = DashboardLayoutStore(File(dir, "dashboard_layout.json"), logger)
+
+        val firstId = layoutStore.getLayout().widgets[0].id
+        layoutStore.reorderWidget(0, 2)
+        assertEquals(firstId, layoutStore.getLayout().widgets[2].id)
+
+        layoutStore.resizeWidget(firstId, colSpan = 2, rowSpan = 2)
+        val resized = layoutStore.getLayout().widgets.first { it.id == firstId }
+        assertEquals(2, resized.colSpan)
+        assertEquals(2, resized.rowSpan)
+
+        // Verify persistence across reload
+        val reloaded = DashboardLayoutStore(File(dir, "dashboard_layout.json"), logger).getLayout()
+        assertEquals(2, reloaded.widgets.first { it.id == firstId }.rowSpan)
+
+        val server = DashHubHttpServer(logger = logger, layoutStore = layoutStore)
+        server.start(0)
+        try {
+            val editorConn = URL("http://127.0.0.1:${server.boundPort}/editor").openConnection() as HttpURLConnection
+            assertEquals(200, editorConn.responseCode)
+            val editorHtml = editorConn.inputStream.bufferedReader().readText()
+            assertTrue(editorHtml.contains("1024×600 Landscape Preview"))
+            assertTrue(editorHtml.contains("attachDragHandlers"))
+            assertTrue(editorHtml.contains("attachResizeHandler"))
+        } finally {
+            server.stop()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testWlanBackupManagerSnapshotAndImageStream() {
+        val dir = createTempDirectory("nesthub-backup-v14-test").toFile()
+        val backupDir = File(dir, "backups")
+        val logger = DebugLogStore(File(dir, "debug.log"))
+        File(dir, "dashboard_layout.json").writeText("""{"columns":3}""", Charsets.UTF_8)
+        File(dir, "scripts.json").writeText("""[]""", Charsets.UTF_8)
+
+        // Start a real local mock HTTP server simulating Cast Eureka port + OS image endpoint
+        val mockPayload = ByteArray(128 * 1024) { (it % 251).toByte() }
+        val ss = java.net.ServerSocket(0)
+        val running = java.util.concurrent.atomic.AtomicBoolean(true)
+        val serverThread = Thread {
+            while (running.get()) {
+                try {
+                    ss.accept().use { sock ->
+                        val br = java.io.BufferedReader(java.io.InputStreamReader(sock.getInputStream()))
+                        val reqLine = br.readLine() ?: return@use
+                        while (true) {
+                            val h = br.readLine() ?: break
+                            if (h.isEmpty()) break
+                        }
+                        val path = reqLine.split(" ").getOrElse(1) { "/" }
+                        val (contentType, body) = when {
+                            path.startsWith("/setup/eureka_info") ->
+                                "application/json" to """{"name":"Wohnzimmer Hub","build_version":"1.56.395125","cast_build_revision":"1.56"}""".toByteArray()
+                            path.startsWith("/ssdp/device-desc.xml") ->
+                                "application/xml" to "<root><friendlyName>Wohnzimmer Hub</friendlyName></root>".toByteArray()
+                            path == "/os-backup.img" ->
+                                "application/octet-stream" to mockPayload
+                            else ->
+                                "text/plain" to "Not Found".toByteArray()
+                        }
+                        val status = if (body.contentEquals("Not Found".toByteArray())) "404 Not Found" else "200 OK"
+                        val hdr = "HTTP/1.1 $status\r\nContent-Type: $contentType\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+                        sock.getOutputStream().write(hdr.toByteArray())
+                        sock.getOutputStream().write(body)
+                        sock.getOutputStream().flush()
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val mgr = NestHubBackupManager(
+                defaultBackupDir = backupDir,
+                appFilesDir = dir,
+                logger = logger,
+                castStatusProvider = { CastStatusSnapshot(true, "127.0.0.1", 8009, "DashCast") },
+            )
+
+            // 1) Test WLAN Device & OS Snapshot (.zip)
+            val snapPercents = mutableListOf<Int>()
+            val snapRes = mgr.createWifiDeviceSnapshot(
+                host = "127.0.0.1",
+                eurekaPort = ss.localPort,
+                httpsFallbackPort = 0,
+            ) { p -> snapPercents.add(p.percent) }
+
+            assertTrue(snapRes.success)
+            assertEquals(100, snapPercents.last())
+            assertTrue(File(snapRes.filePath).exists())
+            assertTrue(snapRes.collectedItems.contains("device/eureka_info.json"))
+            assertTrue(snapRes.collectedItems.contains("custom_os/dashboard_layout.json"))
+            assertTrue(snapRes.collectedItems.contains("manifest.json"))
+            assertEquals(64, snapRes.sha256.length)
+
+            // 2) Test Custom-OS Image Stream (.img)
+            val imgPercents = mutableListOf<Int>()
+            val imgRes = mgr.streamCustomOsImage(
+                imageUrl = "http://127.0.0.1:${ss.localPort}/os-backup.img",
+            ) { p -> imgPercents.add(p.percent) }
+
+            assertTrue(imgRes.success)
+            assertEquals(100, imgPercents.last())
+            assertEquals(mockPayload.size.toLong(), imgRes.sizeBytes)
+            assertTrue(File(imgRes.filePath).readBytes().contentEquals(mockPayload))
+            assertEquals(2, mgr.listBackups().size)
+        } finally {
+            running.set(false)
+            runCatching { ss.close() }
+            serverThread.join(1000)
+            dir.deleteRecursively()
+        }
+    }
 }

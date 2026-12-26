@@ -29,8 +29,8 @@ android {
         applicationId = "de.mikebrot.nesthubos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.4.0"
 
         buildConfigField("String", "GIT_COMMIT_SHA", "\"$gitCommitSha\"")
         buildConfigField("String", "REPO_OWNER", "\"MikeBrot\"")
