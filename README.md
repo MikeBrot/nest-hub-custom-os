@@ -55,6 +55,10 @@ Unter `android/` befindet sich die native Android-Implementierung (`de.mikebrot.
 - **GitHub-Selbst-Update** (`main`-Branch-Prüfung & direkter Release-APK-Download/Install via `FileProvider`)
 - **Sequentielle Netzwerk-Diagnose** & Live-`debug.log`-Konsole
 
+### APK direkt herunterladen
+
+- **Signierte Android-APK (`v1.0.0`, 4,6 MB):** [`releases/nest-hub-custom-os-v1.0.0.apk`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.0.0.apk)
+
 ### APK selbst bauen
 
 ```bash
@@ -63,4 +67,5 @@ gradle --no-daemon testDebugUnitTest assembleRelease
 # Fertige signierte APK:
 # android/app/build/outputs/apk/release/app-release.apk
 ```
+
 
