@@ -36,6 +36,19 @@ class NestHubCoreTest {
             actions.add("ADD_NOTE:$title|$body")
             layoutStore.addWidget(DashboardWidget("w-macro", "note", title, body))
         }
+        override fun playMediaStream(url: String) {
+            actions.add("MEDIA_PLAY:$url")
+        }
+        override fun stopMediaStream() {
+            actions.add("MEDIA_STOP")
+        }
+        override fun triggerIotDevice(deviceId: String, action: String) {
+            actions.add("IOT:$deviceId:$action")
+        }
+        override fun askLocalAi(prompt: String): String {
+            actions.add("AI_ASK:$prompt")
+            return "Antwort auf: $prompt"
+        }
     }
 
     @Test
@@ -452,9 +465,9 @@ class NestHubCoreTest {
 
     @Test
     fun testHelpGuideCatalogAndManualSearch() {
-        // Every single view (0..7) must have a non-empty guide and button explanations
-        assertEquals(8, HelpGuideCatalog.allGuides.size)
-        for (idx in 0..7) {
+        // Every single view (0..8) in v1.6.0 must have a non-empty guide and button explanations
+        assertEquals(9, HelpGuideCatalog.allGuides.size)
+        for (idx in 0..8) {
             val guide = HelpGuideCatalog.getGuide(idx)
             assertEquals(idx, guide.viewIndex)
             assertTrue(guide.title.isNotBlank())
@@ -473,6 +486,489 @@ class NestHubCoreTest {
         val dragHits = HelpGuideCatalog.searchManual("Drag & Drop")
         assertTrue(dragHits.any { it.viewIndex == HelpGuideCatalog.VIEW_PREVIEW })
 
-        assertEquals(8, HelpGuideCatalog.searchManual("").size)
+        val tuyaHits = HelpGuideCatalog.searchManual("Tuya")
+        assertTrue(tuyaHits.any { it.viewIndex == HelpGuideCatalog.VIEW_SMARTHOME_AI })
+
+        val ewelinkHits = HelpGuideCatalog.searchManual("eWeLink")
+        assertTrue(ewelinkHits.any { it.viewIndex == HelpGuideCatalog.VIEW_SMARTHOME_AI })
+
+        val alexaHits = HelpGuideCatalog.searchManual("Alexa")
+        assertTrue(alexaHits.any { it.viewIndex == HelpGuideCatalog.VIEW_SMARTHOME_AI })
+
+        val miniHits = HelpGuideCatalog.searchManual("Mini-Player")
+        assertTrue(miniHits.isNotEmpty())
+
+        assertEquals(9, HelpGuideCatalog.searchManual("").size)
+    }
+
+    @Test
+    fun testV16MultiPageShapesBordersUniversalButtonsAndMultiSelect() {
+        val dir = createTempDirectory("nesthub-v16-launcher-test").toFile()
+        try {
+            val logger = DebugLogStore(File(dir, "debug.log"))
+            val layoutFile = File(dir, "dashboard_layout.json")
+            val store = DashboardLayoutStore(layoutFile, logger)
+
+            assertEquals(3, store.getLayout().pages.size)
+            store.addPage("Kino & Szene")
+            store.setActivePage(3)
+            store.setVisualEffects(animationsEnabled = true, glassmorphismEnabled = true, floatingAvatarOpen = true)
+
+            store.addWidget(
+                DashboardWidget(
+                    id = "w-univ-ai",
+                    type = "universal_button",
+                    title = "Guten Morgen KI",
+                    subtitle = "Tagesbriefing starten",
+                    accentColor = "#A371F7",
+                    colSpan = 2,
+                    rowSpan = 1,
+                    page = 3,
+                    shape = "pill",
+                    borderStyle = "glow",
+                    opacity = 0.85,
+                    icon = "🤖",
+                    actionType = "ai_prompt",
+                    actionPayload = "Gib mir ein kurzes Morgen-Briefing.",
+                ),
+            )
+            store.addWidget(
+                DashboardWidget(
+                    id = "w-icon-radio",
+                    type = "media_player",
+                    title = "SomaFM",
+                    url = "https://ice2.somafm.com/groovesalad-128-mp3",
+                    page = 1,
+                    shape = "circle_icon",
+                    borderStyle = "glass",
+                    opacity = 0.9,
+                ),
+            )
+
+            // Multi-select batch style update
+            store.batchStyleWidgets(
+                ids = setOf("w-clock", "w-host"),
+                shape = "rect",
+                borderStyle = "dashed",
+                accentColor = "#3FB950",
+                page = 2,
+            )
+            val clockAfterBatch = store.getLayout().widgets.first { it.id == "w-clock" }
+            assertEquals("rect", clockAfterBatch.shape)
+            assertEquals("dashed", clockAfterBatch.borderStyle)
+            assertEquals("#3FB950", clockAfterBatch.accentColor)
+            assertEquals(2, clockAfterBatch.page)
+
+            // Persist across cold reload
+            val reloaded = DashboardLayoutStore(layoutFile, logger)
+            val cfg = reloaded.getLayout()
+            assertEquals(4, cfg.pages.size)
+            assertEquals("Kino & Szene", cfg.pages[3])
+            assertEquals(3, cfg.activePage)
+            assertTrue(cfg.floatingAvatarOpen)
+
+            val univ = cfg.widgets.first { it.id == "w-univ-ai" }
+            assertEquals("pill", univ.shape)
+            assertEquals("glow", univ.borderStyle)
+            assertEquals(0.85, univ.opacity, 0.001)
+            assertEquals("ai_prompt", univ.actionType)
+            assertEquals("Gib mir ein kurzes Morgen-Briefing.", univ.actionPayload)
+
+            // Verify rendered Launcher HTML includes v1.6 swipe, settings overlay, mini-player, and 3D avatar
+            val html = DashHubHttpServer.renderDashboardHtml("Launcher v1.6", "", cfg)
+            assertTrue(html.contains("settingsOverlay"))
+            assertTrue(html.contains("miniPlayer"))
+            assertTrue(html.contains("avatarCanvas"))
+            assertTrue(html.contains("toggleEditMode()"))
+
+            // Multi-select batch delete
+            reloaded.batchDeleteWidgets(setOf("w-univ-ai", "w-icon-radio"))
+            assertFalse(reloaded.getLayout().widgets.any { it.id == "w-univ-ai" || it.id == "w-icon-radio" })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testV16MediaStreamControllerAndDashHubMediaApi() {
+        val dir = createTempDirectory("nesthub-v16-media-test").toFile()
+        val logger = DebugLogStore(File(dir, "debug.log"))
+        val mediaFile = File(dir, "media_state.json")
+        val mediaCtrl = MediaStreamController(mediaFile, logger)
+
+        // YouTube watch & short URL -> privacy-enhanced embed extraction
+        val (ytKind, ytEmbed) = MediaStreamController.resolvePlayerKindAndEmbedUrl("https://www.youtube.com/watch?v=jfKfPfyJRdk")
+        assertEquals("youtube", ytKind)
+        assertEquals("https://www.youtube-nocookie.com/embed/jfKfPfyJRdk?autoplay=1&rel=0", ytEmbed)
+
+        val (shortKind, shortEmbed) = MediaStreamController.resolvePlayerKindAndEmbedUrl("https://youtu.be/dQw4w9WgXcQ")
+        assertEquals("youtube", shortKind)
+        assertTrue(shortEmbed.contains("youtube-nocookie.com/embed/dQw4w9WgXcQ"))
+
+        val (radioKind, _) = MediaStreamController.resolvePlayerKindAndEmbedUrl("https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3")
+        assertEquals("audio", radioKind)
+
+        mediaCtrl.playStream("https://www.youtube.com/watch?v=jfKfPfyJRdk", "Lofi Stream", openMiniPlayer = true)
+        mediaCtrl.setVolume(60)
+        val reloaded = MediaStreamController(mediaFile, logger).getState()
+        assertTrue(reloaded.active)
+        assertTrue(reloaded.playing)
+        assertTrue(reloaded.miniPlayerOpen)
+        assertEquals(60, reloaded.volumePercent)
+        assertEquals("youtube", reloaded.playerKind)
+
+        val server = DashHubHttpServer(logger = logger, mediaController = mediaCtrl)
+        server.start(0)
+        try {
+            val base = "http://127.0.0.1:${server.boundPort}"
+            val getConn = URL("$base/api/media").openConnection() as HttpURLConnection
+            assertEquals(200, getConn.responseCode)
+            val getJson = JSONObject(getConn.inputStream.bufferedReader().readText())
+            assertEquals("Lofi Stream", getJson.getString("title"))
+            assertTrue(getJson.getJSONArray("presets").length() >= 5)
+
+            val postConn = (URL("$base/api/media").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+            val cmd = JSONObject()
+                .put("action", "play")
+                .put("url", "https://ice2.somafm.com/defcon-128-mp3")
+                .put("title", "DEF CON Radio")
+                .toString()
+            postConn.outputStream.use { it.write(cmd.toByteArray(Charsets.UTF_8)) }
+            assertEquals(200, postConn.responseCode)
+            val postJson = JSONObject(postConn.inputStream.bufferedReader().readText())
+            assertEquals("DEF CON Radio", postJson.getString("title"))
+            assertEquals("audio", postJson.getString("playerKind"))
+        } finally {
+            server.stop()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testV16SmartHomeTuyaEwelinkAlexaAndDashHubIotApi() {
+        val dir = createTempDirectory("nesthub-v16-iot-test").toFile()
+        val logger = DebugLogStore(File(dir, "debug.log"))
+
+        // 1) Verify Tuya OpenAPI HMAC-SHA256 signature & Tuya UDP 0x000055AA frame parser
+        val sig = SmartHomeManager.computeTuyaSignature(
+            clientId = "cid123",
+            secret = "sec456",
+            accessToken = "tok789",
+            timestamp = "1700000000000",
+            nonce = "nonce001",
+            method = "POST",
+            body = """{"commands":[{"code":"switch_1","value":true}]}""",
+            pathAndQuery = "/v1.0/devices/dev1/commands",
+        )
+        assertEquals(64, sig.length)
+        assertTrue(sig.all { it in '0'..'9' || it in 'A'..'F' })
+
+        val udpJson = """{"ip":"192.168.178.55","gwId":"tuya_gw_9988","version":"3.3"}""".toByteArray(Charsets.UTF_8)
+        val frame = ByteArray(20 + udpJson.size + 8)
+        frame[0] = 0x00; frame[1] = 0x00; frame[2] = 0x55; frame[3] = 0xAA.toByte()
+        System.arraycopy(udpJson, 0, frame, 20, udpJson.size)
+        val parsedFrame = SmartHomeManager.parseTuyaUdpFrame(frame, frame.size)
+        assertEquals("tuya_gw_9988", parsedFrame?.optString("gwId"))
+
+        // 2) Start real local HTTP mock server for eWeLink DIY, Tuya OpenAPI, and Alexa Routine
+        val receivedPaths = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val ss = java.net.ServerSocket(0)
+        val running = java.util.concurrent.atomic.AtomicBoolean(true)
+        val mockThread = Thread {
+            while (running.get()) {
+                try {
+                    ss.accept().use { sock ->
+                        val input = sock.getInputStream()
+                        val reqLine = buildString {
+                            while (true) {
+                                val c = input.read()
+                                if (c == -1 || c == '\n'.code) break
+                                if (c != '\r'.code) append(c.toChar())
+                            }
+                        }
+                        if (reqLine.isEmpty()) return@use
+                        var contentLen = 0
+                        while (true) {
+                            val hdr = buildString {
+                                while (true) {
+                                    val c = input.read()
+                                    if (c == -1 || c == '\n'.code) break
+                                    if (c != '\r'.code) append(c.toChar())
+                                }
+                            }
+                            if (hdr.isEmpty()) break
+                            if (hdr.lowercase().startsWith("content-length:")) {
+                                contentLen = hdr.substringAfter(":").trim().toIntOrNull() ?: 0
+                            }
+                        }
+                        if (contentLen > 0) {
+                            val buf = ByteArray(contentLen)
+                            var off = 0
+                            while (off < contentLen) {
+                                val r = input.read(buf, off, contentLen - off)
+                                if (r <= 0) break
+                                off += r
+                            }
+                        }
+                        val path = reqLine.split(" ").getOrElse(1) { "/" }
+                        receivedPaths.add(path)
+                        val respJson = when {
+                            path == "/zeroconf/switch" || path == "/zeroconf/dimmable" ->
+                                """{"seq":1,"error":0}"""
+                            path == "/zeroconf/info" ->
+                                """{"seq":2,"error":0,"data":{"switch":"on","brightness":80}}"""
+                            path.startsWith("/v1.0/token") ->
+                                """{"success":true,"result":{"access_token":"tuya_tok_live","expire_time":3600}}"""
+                            path.endsWith("/commands") ->
+                                """{"success":true,"result":true}"""
+                            path.endsWith("/status") ->
+                                """{"success":true,"result":[{"code":"switch_1","value":true}]}"""
+                            path == "/alexa/trigger" ->
+                                """{"triggered":true}"""
+                            else ->
+                                """{"error":0}"""
+                        }.toByteArray(Charsets.UTF_8)
+                        val hdrBytes = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${respJson.size}\r\nConnection: close\r\n\r\n".toByteArray()
+                        sock.getOutputStream().write(hdrBytes)
+                        sock.getOutputStream().write(respJson)
+                        sock.getOutputStream().flush()
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        val dashServer = run {
+            val iotMgr = SmartHomeManager(
+                devicesFile = File(dir, "smarthome_devices.json"),
+                credentialsFile = File(dir, "smarthome_credentials.json"),
+                logger = logger,
+            )
+            iotMgr.saveCredentials(
+                SmartHomeCredentials(
+                    tuyaRegion = "custom",
+                    tuyaCustomBaseUrl = "http://127.0.0.1:${ss.localPort}",
+                    tuyaClientId = "tuya_cid",
+                    tuyaClientSecret = "tuya_secret",
+                ),
+            )
+            iotMgr.saveDevice(
+                SmartHomeDevice(
+                    id = "dev-sonoff",
+                    name = "SONOFF Wohnzimmer",
+                    provider = "ewelink_diy",
+                    deviceType = "dimmer",
+                    host = "127.0.0.1:${ss.localPort}",
+                    remoteDeviceId = "1000abcdef",
+                ),
+            )
+            iotMgr.saveDevice(
+                SmartHomeDevice(
+                    id = "dev-tuya",
+                    name = "Tuya Stehlampe",
+                    provider = "tuya_cloud",
+                    deviceType = "switch",
+                    remoteDeviceId = "bf99112233",
+                ),
+            )
+            iotMgr.saveDevice(
+                SmartHomeDevice(
+                    id = "dev-alexa",
+                    name = "Kinoabend Routine",
+                    provider = "alexa_routine",
+                    deviceType = "routine",
+                    endpointUrl = "http://127.0.0.1:${ss.localPort}/alexa/trigger",
+                ),
+            )
+
+            // Direct execution tests
+            val sonoffAfter = iotMgr.executeAction("dev-sonoff", "set_brightness", 75.0)
+            assertTrue(sonoffAfter.powerOn)
+            assertEquals(75, sonoffAfter.brightness)
+            val sonoffSynced = iotMgr.refreshDeviceStatus("dev-sonoff")
+            assertEquals(80, sonoffSynced.brightness)
+
+            val tuyaAfter = iotMgr.executeAction("dev-tuya", "on")
+            assertTrue(tuyaAfter.powerOn)
+
+            val alexaAfter = iotMgr.executeAction("dev-alexa", "trigger")
+            assertTrue(alexaAfter.lastStatusText.contains("Alexa-Routine ausgelöst"))
+
+            DashHubHttpServer(logger = logger, smartHomeManager = iotMgr).also { it.start(0) }
+        }
+
+        try {
+            val base = "http://127.0.0.1:${dashServer.boundPort}"
+            val listConn = URL("$base/api/iot/devices").openConnection() as HttpURLConnection
+            assertEquals(200, listConn.responseCode)
+            val arr = JSONArray(listConn.inputStream.bufferedReader().readText())
+            assertEquals(3, arr.length())
+
+            val actConn = (URL("$base/api/iot/devices/dev-tuya/action").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+            actConn.outputStream.use { it.write("""{"action":"off"}""".toByteArray(Charsets.UTF_8)) }
+            assertEquals(200, actConn.responseCode)
+            val actRes = JSONObject(actConn.inputStream.bufferedReader().readText())
+            assertFalse(actRes.getBoolean("powerOn"))
+
+            assertTrue(receivedPaths.contains("/zeroconf/dimmable"))
+            assertTrue(receivedPaths.any { it.startsWith("/v1.0/token") })
+            assertTrue(receivedPaths.contains("/v1.0/devices/bf99112233/commands"))
+            assertTrue(receivedPaths.contains("/alexa/trigger"))
+        } finally {
+            dashServer.stop()
+            running.set(false)
+            runCatching { ss.close() }
+            mockThread.join(1000)
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testV16LocalAiAssistantActionBridgeAndMacroCommands() {
+        val dir = createTempDirectory("nesthub-v16-ai-test").toFile()
+        val logger = DebugLogStore(File(dir, "debug.log"))
+
+        val ss = java.net.ServerSocket(0)
+        val running = java.util.concurrent.atomic.AtomicBoolean(true)
+        val aiServerThread = Thread {
+            while (running.get()) {
+                try {
+                    ss.accept().use { sock ->
+                        val input = sock.getInputStream()
+                        val reqLine = buildString {
+                            while (true) {
+                                val c = input.read()
+                                if (c == -1 || c == '\n'.code) break
+                                if (c != '\r'.code) append(c.toChar())
+                            }
+                        }
+                        if (reqLine.isEmpty()) return@use
+                        var contentLen = 0
+                        while (true) {
+                            val hdr = buildString {
+                                while (true) {
+                                    val c = input.read()
+                                    if (c == -1 || c == '\n'.code) break
+                                    if (c != '\r'.code) append(c.toChar())
+                                }
+                            }
+                            if (hdr.isEmpty()) break
+                            if (hdr.lowercase().startsWith("content-length:")) {
+                                contentLen = hdr.substringAfter(":").trim().toIntOrNull() ?: 0
+                            }
+                        }
+                        if (contentLen > 0) {
+                            val buf = ByteArray(contentLen)
+                            var off = 0
+                            while (off < contentLen) {
+                                val r = input.read(buf, off, contentLen - off)
+                                if (r <= 0) break
+                                off += r
+                            }
+                        }
+                        val path = reqLine.split(" ").getOrElse(1) { "/" }
+                        val respJson = when {
+                            path == "/api/tags" ->
+                                """{"models":[{"name":"llama3.2:latest"},{"name":"qwen2.5:7b"}]}"""
+                            path == "/api/chat" ->
+                                """{"message":{"role":"assistant","content":"Licht im Wohnzimmer eingeschaltet! [ACTION:IOT:dev-lamp:on]"}}"""
+                            path == "/v1/chat/completions" ->
+                                """{"choices":[{"message":{"role":"assistant","content":"OpenAI-kompatibler lokaler Server bereit."}}]}"""
+                            else ->
+                                """{}"""
+                        }.toByteArray(Charsets.UTF_8)
+                        val hdr = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${respJson.size}\r\nConnection: close\r\n\r\n".toByteArray()
+                        sock.getOutputStream().write(hdr)
+                        sock.getOutputStream().write(respJson)
+                        sock.getOutputStream().flush()
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        val bridgedDirectives = mutableListOf<String>()
+        val aiMgr = AiAssistantManager(
+            configFile = File(dir, "ai_config.json"),
+            logger = logger,
+            actionBridge = { directive ->
+                bridgedDirectives.add(directive)
+                "Ausgeführt:$directive"
+            },
+        )
+        aiMgr.saveConfig(
+            AiConfig(
+                provider = "ollama",
+                baseUrl = "http://127.0.0.1:${ss.localPort}",
+                model = "llama3.2:latest",
+                avatarName = "Nexus 3D",
+                avatarStyle = "cyber_orb",
+            ),
+        )
+
+        val dashServer = DashHubHttpServer(logger = logger, aiManager = aiMgr).also { it.start(0) }
+        try {
+            val models = aiMgr.listAvailableModels()
+            assertEquals(listOf("llama3.2:latest", "qwen2.5:7b"), models)
+
+            val state = aiMgr.sendPrompt("Schalte das Licht im Wohnzimmer ein")
+            assertEquals("speaking", state.status)
+            assertEquals("Licht im Wohnzimmer eingeschaltet!", state.lastAssistantReply)
+            assertEquals(listOf("IOT:dev-lamp:on"), bridgedDirectives)
+            assertEquals(listOf("Ausgeführt:IOT:dev-lamp:on"), state.executedActions)
+
+            // Switch to OpenAI-compatible local server mode and test via DashHub /api/ai/chat
+            aiMgr.saveConfig(aiMgr.getConfig().copy(provider = "openai_compat"))
+            val base = "http://127.0.0.1:${dashServer.boundPort}"
+            val chatConn = (URL("$base/api/ai/chat").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+            chatConn.outputStream.use { it.write("""{"prompt":"Systemstatus?"}""".toByteArray(Charsets.UTF_8)) }
+            assertEquals(200, chatConn.responseCode)
+            val chatJson = JSONObject(chatConn.inputStream.bufferedReader().readText())
+            assertEquals("OpenAI-kompatibler lokaler Server bereit.", chatJson.getString("lastAssistantReply"))
+            assertEquals("cyber_orb", chatJson.getString("avatarStyle"))
+
+            // Also verify v1.6 ScriptManager macro commands (MEDIA_PLAY, MEDIA_STOP, IOT_ACTION, AI_ASK)
+            val layoutStore = DashboardLayoutStore(File(dir, "dashboard_layout.json"), logger)
+            val bridge = FakeRuntimeBridge(layoutStore)
+            val scriptMgr = ScriptManager(File(dir, "scripts.json"), dir, logger, bridge)
+            val v16Macro = scriptMgr.saveScript(
+                UserScript(
+                    id = "s-v16-all",
+                    name = "v1.6 Super-Makro",
+                    type = "macro",
+                    code = """
+                        MEDIA_PLAY https://ice2.somafm.com/groovesalad-128-mp3
+                        IOT_ACTION dev-sonoff on
+                        AI_ASK Wie wird das Wetter?
+                        MEDIA_STOP
+                    """.trimIndent(),
+                ),
+            )
+            val res = scriptMgr.executeById(v16Macro.id)
+            assertEquals(0, res.exitCode)
+            assertTrue(bridge.actions.contains("MEDIA_PLAY:https://ice2.somafm.com/groovesalad-128-mp3"))
+            assertTrue(bridge.actions.contains("IOT:dev-sonoff:on"))
+            assertTrue(bridge.actions.contains("AI_ASK:Wie wird das Wetter?"))
+            assertTrue(bridge.actions.contains("MEDIA_STOP"))
+        } finally {
+            dashServer.stop()
+            running.set(false)
+            runCatching { ss.close() }
+            aiServerThread.join(1000)
+            dir.deleteRecursively()
+        }
     }
 }
+

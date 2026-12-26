@@ -68,21 +68,447 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content">
 
-    <!-- TAB 1: Software-Modus (DashHub / Cast V2) -->
-    <LinearLayout
-        android:id="@+id/tabSoftware"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingBottom="8dp">
-
-        <!-- Section 1: Discovery & Connection -->
+        <!-- VIEW 0: Software-Modus, DashHub Launcher & Web-Player -->
         <LinearLayout
+            android:id="@+id/tabSoftware"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="8dp">
+
+            <!-- Section 1: Discovery & Connection -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/panel_dark"
+                android:orientation="vertical"
+                android:padding="@dimen/panel_padding">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="1. Nest Hub (2. Gen.) erkennen &amp; verbinden"
+                        android:textColor="@color/accent_blue"
+                        android:textSize="@dimen/section_title_sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvConnStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Nicht verbunden"
+                        android:textColor="@color/text_muted"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnScan"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="mDNS Scannen" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRefreshStatus"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="Status"
+                        android:textColor="@color/text_primary" />
+                </LinearLayout>
+
+                <Spinner
+                    android:id="@+id/spDevices"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/input_height"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/surface_dark"
+                    android:padding="8dp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etHost"
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/input_height"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark"
+                        android:hint="Nest Hub IP (z. B. 192.168.178.50)"
+                        android:inputType="textUri"
+                        android:paddingHorizontal="10dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="13sp" />
+
+                    <EditText
+                        android:id="@+id/etPort"
+                        android:layout_width="74dp"
+                        android:layout_height="@dimen/input_height"
+                        android:layout_marginStart="6dp"
+                        android:background="@color/surface_dark"
+                        android:hint="8009"
+                        android:inputType="number"
+                        android:paddingHorizontal="10dp"
+                        android:text="8009"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnConnect"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Verbinden" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnDisconnect"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="Trennen"
+                        android:textColor="@color/text_primary" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnQuitApp"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="App Stop"
+                        android:textColor="@color/text_primary" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Vol:"
+                        android:textColor="@color/text_muted"
+                        android:textSize="12sp" />
+
+                    <SeekBar
+                        android:id="@+id/seekVolume"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:max="100"
+                        android:progress="50" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSetVolume"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:text="Set"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnMute"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="4dp"
+                        android:text="Mute"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Section 2: Local DashHub v1.6 Dynamic Launcher Server -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/section_gap"
+                android:background="@color/panel_dark"
+                android:orientation="vertical"
+                android:padding="@dimen/panel_padding">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="2. Dynamischer DashHub-Launcher v1.6 (1024×600)"
+                    android:textColor="@color/accent_blue"
+                    android:textSize="@dimen/section_title_sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etDashTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/input_height"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark"
+                        android:hint="Dashboard-Titel"
+                        android:paddingHorizontal="10dp"
+                        android:text="Nest Hub DashHub"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp" />
+
+                    <EditText
+                        android:id="@+id/etDashPort"
+                        android:layout_width="74dp"
+                        android:layout_height="@dimen/input_height"
+                        android:layout_marginStart="6dp"
+                        android:background="@color/surface_dark"
+                        android:hint="8765"
+                        android:inputType="number"
+                        android:paddingHorizontal="10dp"
+                        android:text="8765"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <EditText
+                    android:id="@+id/etDashIframe"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/input_height"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/surface_dark"
+                    android:hint="Optionale Vollbild-Iframe-URL (leer = v1.6 Launcher)"
+                    android:inputType="textUri"
+                    android:paddingHorizontal="10dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnToggleServer"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="DashHub starten" />
+
+                    <TextView
+                        android:id="@+id/tvServerUrl"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1"
+                        android:text="Server gestoppt"
+                        android:textColor="@color/text_muted"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Section 3: Cast Dashboard URL -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/section_gap"
+                android:background="@color/panel_dark"
+                android:orientation="vertical"
+                android:padding="@dimen/panel_padding">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="3. Launcher / URL via DashCast auf Nest Hub senden"
+                    android:textColor="@color/accent_blue"
+                    android:textSize="@dimen/section_title_sp"
+                    android:textStyle="bold" />
+
+                <EditText
+                    android:id="@+id/etCastUrl"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/input_height"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/surface_dark"
+                    android:hint="http://192.168.x.x:8765/"
+                    android:inputType="textUri"
+                    android:paddingHorizontal="10dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <CheckBox
+                        android:id="@+id/cbForceReload"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="Force"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <CheckBox
+                        android:id="@+id/cbKeepAlive"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:checked="true"
+                        android:text="Keep-Alive (s):"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <EditText
+                        android:id="@+id/etKeepAliveSec"
+                        android:layout_width="68dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="4dp"
+                        android:background="@color/surface_dark"
+                        android:inputType="number"
+                        android:paddingHorizontal="8dp"
+                        android:text="480"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnCastUrl"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Auf Nest Hub casten (DashCast)" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnStopKeepAlive"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="Keep-Alive Aus"
+                        android:textColor="@color/text_primary" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Section 4: Integrated Web-Player & Media Stream URL Controller -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/section_gap"
+                android:background="@color/panel_dark"
+                android:orientation="vertical"
+                android:padding="@dimen/panel_padding">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="4. Web-Player &amp; Medien-Streams (YouTube / Webradio / IP)"
+                    android:textColor="@color/accent_blue"
+                    android:textSize="@dimen/section_title_sp"
+                    android:textStyle="bold" />
+
+                <Spinner
+                    android:id="@+id/spMediaPreset"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/input_height"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/surface_dark"
+                    android:padding="6dp" />
+
+                <EditText
+                    android:id="@+id/etMediaStreamUrl"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/input_height"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/surface_dark"
+                    android:hint="YouTube / YouTube Music / Webradio / IP-Stream URL"
+                    android:inputType="textUri"
+                    android:paddingHorizontal="10dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnMediaOpenMini"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="▶ Mini-Player" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnMediaDirectCast"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:text="📡 Direkt-Cast"
+                        android:textColor="@color/text_primary" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnMediaStop"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="⏹"
+                        android:textColor="@color/status_err" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- VIEW 1: Vergrößerbare 1024x600 Landscape-Vorschau & Drag-and-Drop -->
+        <LinearLayout
+            android:id="@+id/tabPreview"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@color/panel_dark"
             android:orientation="vertical"
-            android:padding="@dimen/panel_padding">
+            android:padding="@dimen/panel_padding"
+            android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -94,59 +520,1037 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="1. Nest Hub (2. Gen.) erkennen &amp; verbinden"
+                    android:text="Landscape-Vorschau (1024×600 Live)"
                     android:textColor="@color/accent_blue"
                     android:textSize="@dimen/section_title_sp"
                     android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/tvConnStatus"
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPreviewExpand"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Nicht verbunden"
-                    android:textColor="@color/text_muted"
-                    android:textSize="12sp" />
+                    android:layout_height="36dp"
+                    android:text="⛶ Vollbild-Vorschau"
+                    android:textSize="11sp" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvPreviewUrl"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Starte lokalen DashHub-Server für Echtzeit-Vorschau..."
+                android:textColor="@color/text_muted"
+                android:textSize="11sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
+                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnScan"
+                <Spinner
+                    android:id="@+id/spPreviewMode"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="38dp"
                     android:layout_weight="1"
-                    android:text="mDNS Scannen" />
+                    android:background="@color/surface_dark" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnRefreshStatus"
+                    android:id="@+id/btnPreviewReload"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="Status"
-                    android:textColor="@color/text_primary" />
+                    android:layout_height="38dp"
+                    android:layout_marginStart="6dp"
+                    android:text="↻"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPreviewPushCast"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:layout_marginStart="6dp"
+                    android:text="Auf Nest Hub"
+                    android:textSize="11sp" />
             </LinearLayout>
 
+            <WebView
+                android:id="@+id/wvLandscapePreview"
+                android:layout_width="match_parent"
+                android:layout_height="400dp"
+                android:layout_marginTop="8dp"
+                android:background="@color/console_bg" />
+        </LinearLayout>
+
+        <!-- VIEW 2: Flexibler Kachel-, Seiten-, Formen- & Multi-Select-Editor -->
+        <LinearLayout
+            android:id="@+id/tabEditor"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="8dp"
+            android:visibility="gone">
+
+            <!-- Responsive Breakpoints & Multi-Page Controls -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/panel_dark"
+                android:orientation="vertical"
+                android:padding="@dimen/panel_padding">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Flexibler Launcher- &amp; Kachel-Editor v1.6"
+                        android:textColor="@color/accent_blue"
+                        android:textSize="@dimen/section_title_sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvLayoutRev"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Rev 1"
+                        android:textColor="@color/status_ok"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvResponsiveStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:background="@color/surface_dark"
+                    android:padding="6dp"
+                    android:text="Breakpoint wird ermittelt..."
+                    android:textColor="@color/status_ok"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <!-- Portrait & Landscape Columns -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Hoch:"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <Spinner
+                        android:id="@+id/spPortraitColumns"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="Quer:"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <Spinner
+                        android:id="@+id/spGridColumns"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark" />
+                </LinearLayout>
+
+                <!-- Orientation & Density -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Modus:"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <Spinner
+                        android:id="@+id/spOrientationMode"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="Dichte:"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <Spinner
+                        android:id="@+id/spDensityMode"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnResetLayout"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="6dp"
+                        android:text="Reset"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <!-- Multi-Page Switcher & New Page -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Seite:"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <Spinner
+                        android:id="@+id/spEditorPage"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark" />
+
+                    <EditText
+                        android:id="@+id/etNewPageName"
+                        android:layout_width="110dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@color/surface_dark"
+                        android:hint="Neue Seite"
+                        android:paddingHorizontal="8dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnAddPage"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="4dp"
+                        android:text="+ Seite"
+                        android:textColor="@color/accent_blue"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Active Tiles List + Multi-Select Batch Bar -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/section_gap"
+                android:background="@color/panel_dark"
+                android:orientation="vertical"
+                android:padding="@dimen/panel_padding">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Kacheln &amp; Mehrfachselektierung"
+                        android:textColor="@color/accent_blue"
+                        android:textSize="@dimen/section_title_sp"
+                        android:textStyle="bold" />
+
+                    <CheckBox
+                        android:id="@+id/cbSelectAllWidgets"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Alle"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnBatchApplyStyle"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_weight="1"
+                        android:text="Form/Stil → Auswahl"
+                        android:textColor="@color/text_primary"
+                        android:textSize="10.5sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnBatchMovePage"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="4dp"
+                        android:text="→ Seite"
+                        android:textColor="@color/accent_blue"
+                        android:textSize="10.5sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnBatchDelete"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="4dp"
+                        android:text="✕ Auswahl"
+                        android:textColor="@color/status_err"
+                        android:textSize="10.5sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/llWidgetList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- Add / Edit Widget Form (Shapes, Borders, Transparency, Icons, Universal Buttons) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/section_gap"
+                android:background="@color/panel_dark"
+                android:orientation="vertical"
+                android:padding="@dimen/panel_padding">
+
+                <TextView
+                    android:id="@+id/tvWidgetFormTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Kachel / Universal-Button konfigurieren"
+                    android:textColor="@color/accent_blue"
+                    android:textSize="@dimen/section_title_sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <Spinner
+                        android:id="@+id/spWidgetType"
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/input_height"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark" />
+
+                    <Spinner
+                        android:id="@+id/spWidgetSpan"
+                        android:layout_width="104dp"
+                        android:layout_height="@dimen/input_height"
+                        android:layout_marginStart="6dp"
+                        android:background="@color/surface_dark" />
+                </LinearLayout>
+
+                <!-- Shape & Border Style -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <Spinner
+                        android:id="@+id/spWidgetShape"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark" />
+
+                    <Spinner
+                        android:id="@+id/spWidgetBorder"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark" />
+                </LinearLayout>
+
+                <!-- Dynamic Icon & Opacity -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etWidgetIcon"
+                        android:layout_width="76dp"
+                        android:layout_height="40dp"
+                        android:background="@color/surface_dark"
+                        android:hint="Icon ✨"
+                        android:paddingHorizontal="8dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="Deckkraft:"
+                        android:textColor="@color/text_muted"
+                        android:textSize="11sp" />
+
+                    <SeekBar
+                        android:id="@+id/seekWidgetOpacity"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:max="100"
+                        android:progress="100" />
+                </LinearLayout>
+
+                <EditText
+                    android:id="@+id/etWidgetTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/input_height"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/surface_dark"
+                    android:hint="Kachel-Titel (z. B. Wohnzimmer Licht / YouTube)"
+                    android:paddingHorizontal="10dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="13sp" />
+
+                <EditText
+                    android:id="@+id/etWidgetSubtitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/input_height"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/surface_dark"
+                    android:hint="Untertitel / Notiztext / Button-Label"
+                    android:paddingHorizontal="10dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Farbe:"
+                        android:textColor="@color/text_muted"
+                        android:textSize="12sp" />
+
+                    <Spinner
+                        android:id="@+id/spWidgetColor"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark" />
+
+                    <CheckBox
+                        android:id="@+id/cbWidgetEnabled"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:checked="true"
+                        android:text="Aktiv"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <EditText
+                    android:id="@+id/etWidgetUrl"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/input_height"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/surface_dark"
+                    android:hint="Stream-/YouTube-/Iframe-URL (für media_player / iframe)"
+                    android:inputType="textUri"
+                    android:paddingHorizontal="10dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="13sp" />
+
+                <!-- Universal Action / Script / IoT Binding -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <Spinner
+                        android:id="@+id/spWidgetActionType"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark" />
+
+                    <Spinner
+                        android:id="@+id/spWidgetScript"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1.2"
+                        android:background="@color/surface_dark" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <Spinner
+                        android:id="@+id/spWidgetIotTarget"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark" />
+
+                    <EditText
+                        android:id="@+id/etWidgetActionPayload"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1.1"
+                        android:background="@color/surface_dark"
+                        android:hint="KI-Prompt / Befehl"
+                        android:paddingHorizontal="8dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnAddWidget"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="+ Kachel hinzufügen" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSaveWidget"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:text="Änderung speichern"
+                        android:textColor="@color/text_primary" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- VIEW 3: Smart-Home (Tuya / eWeLink / Alexa / IoT) & Lokale KI / 3D-Avatar -->
+        <LinearLayout
+            android:id="@+id/tabSmartHomeAi"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="8dp"
+            android:visibility="gone">
+
+            <!-- Smart Home Devices & LAN Discovery -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/panel_dark"
+                android:orientation="vertical"
+                android:padding="@dimen/panel_padding">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="1. Smart-Home (Tuya · eWeLink · Alexa · IoT)"
+                        android:textColor="@color/accent_blue"
+                        android:textSize="@dimen/section_title_sp"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnScanIot"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:text="🔍 LAN-Scan"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/llIotDeviceList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical" />
+
+                <!-- Add / Edit Smart-Home Device -->
+                <EditText
+                    android:id="@+id/etIotName"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/input_height"
+                    android:layout_marginTop="8dp"
+                    android:background="@color/surface_dark"
+                    android:hint="Gerätename (z. B. Wohnzimmer Lampe / Alexa Kino)"
+                    android:paddingHorizontal="10dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <Spinner
+                        android:id="@+id/spIotProvider"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1.2"
+                        android:background="@color/surface_dark" />
+
+                    <Spinner
+                        android:id="@+id/spIotType"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etIotHost"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark"
+                        android:hint="LAN IP:Port (z. B. 192.168.1.60:8081)"
+                        android:paddingHorizontal="8dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="12sp" />
+
+                    <EditText
+                        android:id="@+id/etIotRemoteId"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark"
+                        android:hint="Device-ID / Routine-ID"
+                        android:paddingHorizontal="8dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <EditText
+                    android:id="@+id/etIotEndpointUrl"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/surface_dark"
+                    android:hint="Optionale Trigger-/REST-URL (Alexa VoiceMonkey / Shelly / HA)"
+                    android:inputType="textUri"
+                    android:paddingHorizontal="10dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSaveIotDevice"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Gerät speichern" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnAddIotTile"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:text="+ Als Launcher-Kachel"
+                        android:textColor="@color/status_ok" />
+                </LinearLayout>
+
+                <!-- Cloud Credentials (Tuya / eWeLink / Alexa) -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Cloud- &amp; Routine-API Zugangsdaten (optional)"
+                    android:textColor="@color/text_muted"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etTuyaClientId"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark"
+                        android:hint="Tuya Client-ID"
+                        android:paddingHorizontal="8dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="11sp" />
+
+                    <EditText
+                        android:id="@+id/etTuyaSecret"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark"
+                        android:hint="Tuya Secret"
+                        android:inputType="textPassword"
+                        android:paddingHorizontal="8dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etEwelinkToken"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark"
+                        android:hint="eWeLink Bearer-Token"
+                        android:inputType="textPassword"
+                        android:paddingHorizontal="8dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="11sp" />
+
+                    <EditText
+                        android:id="@+id/etAlexaToken"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark"
+                        android:hint="Alexa Trigger-Token"
+                        android:inputType="textPassword"
+                        android:paddingHorizontal="8dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSaveIotCreds"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="6dp"
+                        android:text="Sichern"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Section 2: Local AI & 3D Avatar Live Window -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/section_gap"
+                android:background="@color/panel_dark"
+                android:orientation="vertical"
+                android:padding="@dimen/panel_padding">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="2. Lokale KI &amp; Interaktives 3D-Avatar-Fenster"
+                    android:textColor="@color/accent_blue"
+                    android:textSize="@dimen/section_title_sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <Spinner
+                        android:id="@+id/spAiProvider"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark" />
+
+                    <Spinner
+                        android:id="@+id/spAvatarStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etAiBaseUrl"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1.3"
+                        android:background="@color/surface_dark"
+                        android:hint="http://192.168.1.10:11434"
+                        android:inputType="textUri"
+                        android:paddingHorizontal="8dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="12sp" />
+
+                    <EditText
+                        android:id="@+id/etAiModel"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="0.9"
+                        android:background="@color/surface_dark"
+                        android:hint="llama3.2"
+                        android:paddingHorizontal="8dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <EditText
+                    android:id="@+id/etAiApiKey"
+                    android:layout_width="match_parent"
+                    android:layout_height="38dp"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/surface_dark"
+                    android:hint="Optionaler API-Key (für OpenAI-kompatible Server)"
+                    android:inputType="textPassword"
+                    android:paddingHorizontal="8dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <CheckBox
+                        android:id="@+id/cbAiTts"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="Sprachausgabe (TTS)"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11.5sp" />
+
+                    <CheckBox
+                        android:id="@+id/cbFloatingAvatar"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:text="Live-Avatar auf Nest Hub"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSaveAiConfig"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="KI speichern" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnAddAvatarTile"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:text="+ 3D-Avatar-Kachel"
+                        android:textColor="@color/accent_blue" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etAiTestPrompt"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark"
+                        android:hint="Direkter Befehl / Frage an lokale KI..."
+                        android:paddingHorizontal="10dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSendAiTest"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:text="➤ Senden" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvAiLastReply"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/console_bg"
+                    android:padding="8dp"
+                    android:text="KI-Status: Bereit"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- VIEW 4: WLAN-Betriebssystem-Backup (OS-Dump & Snapshot) -->
+        <LinearLayout
+            android:id="@+id/tabBackup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/panel_dark"
+            android:orientation="vertical"
+            android:padding="@dimen/panel_padding"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="WLAN-Betriebssystem-Backup (OS-Snapshot / Image-Stream)"
+                android:textColor="@color/accent_blue"
+                android:textSize="@dimen/section_title_sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Sichert Nest-Hub-Systemdaten über WLAN (Port 8008/8009 + Custom-OS-Konfig als .zip) oder streamt ein vollständiges OS-Image (.img/.tar.gz) von einer Custom-OS LAN-Backup-URL."
+                android:textColor="@color/text_muted"
+                android:textSize="11sp" />
+
             <Spinner
-                android:id="@+id/spDevices"
+                android:id="@+id/spBackupMode"
                 android:layout_width="match_parent"
                 android:layout_height="@dimen/input_height"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="8dp"
                 android:background="@color/surface_dark"
                 android:padding="8dp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:orientation="horizontal">
 
                 <EditText
-                    android:id="@+id/etHost"
+                    android:id="@+id/etBackupHost"
                     android:layout_width="0dp"
                     android:layout_height="@dimen/input_height"
                     android:layout_weight="1"
@@ -159,576 +1563,129 @@
                     android:textSize="13sp" />
 
                 <EditText
-                    android:id="@+id/etPort"
+                    android:id="@+id/etBackupPort"
                     android:layout_width="74dp"
                     android:layout_height="@dimen/input_height"
                     android:layout_marginStart="6dp"
                     android:background="@color/surface_dark"
-                    android:hint="8009"
+                    android:hint="8008"
                     android:inputType="number"
                     android:paddingHorizontal="10dp"
-                    android:text="8009"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnConnect"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Verbinden" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnDisconnect"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:text="Trennen"
-                    android:textColor="@color/text_primary" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnQuitApp"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:text="App Stop"
-                    android:textColor="@color/text_primary" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Vol:"
-                    android:textColor="@color/text_muted"
-                    android:textSize="12sp" />
-
-                <SeekBar
-                    android:id="@+id/seekVolume"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:max="100"
-                    android:progress="50" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSetVolume"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:text="Set"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnMute"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="4dp"
-                    android:text="Mute"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- Section 2: Local DashHub Server -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/section_gap"
-            android:background="@color/panel_dark"
-            android:orientation="vertical"
-            android:padding="@dimen/panel_padding">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="2. Lokaler DashHub-Webserver (Responsive 1024×600)"
-                android:textColor="@color/accent_blue"
-                android:textSize="@dimen/section_title_sp"
-                android:textStyle="bold" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
-
-                <EditText
-                    android:id="@+id/etDashTitle"
-                    android:layout_width="0dp"
-                    android:layout_height="@dimen/input_height"
-                    android:layout_weight="1"
-                    android:background="@color/surface_dark"
-                    android:hint="Dashboard-Titel"
-                    android:paddingHorizontal="10dp"
-                    android:text="Nest Hub DashHub"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
-
-                <EditText
-                    android:id="@+id/etDashPort"
-                    android:layout_width="74dp"
-                    android:layout_height="@dimen/input_height"
-                    android:layout_marginStart="6dp"
-                    android:background="@color/surface_dark"
-                    android:hint="8765"
-                    android:inputType="number"
-                    android:paddingHorizontal="10dp"
-                    android:text="8765"
+                    android:text="8008"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
             </LinearLayout>
 
             <EditText
-                android:id="@+id/etDashIframe"
+                android:id="@+id/etBackupImageUrl"
                 android:layout_width="match_parent"
                 android:layout_height="@dimen/input_height"
                 android:layout_marginTop="6dp"
                 android:background="@color/surface_dark"
-                android:hint="Optionale Vollbild-Iframe-URL (leer = Editor-Kacheln)"
+                android:hint="Custom-OS Image-URL (nur für Image-Stream, z. B. http://192.168.178.50:8080/os.img)"
                 android:inputType="textUri"
                 android:paddingHorizontal="10dp"
                 android:textColor="@color/text_primary"
                 android:textColorHint="@color/text_muted"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
+
+            <EditText
+                android:id="@+id/etBackupDir"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/input_height"
+                android:layout_marginTop="6dp"
+                android:background="@color/surface_dark"
+                android:hint="Lokaler Zielordner für Backups"
+                android:inputType="textUri"
+                android:paddingHorizontal="10dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="12sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnToggleServer"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="DashHub starten" />
-
-                <TextView
-                    android:id="@+id/tvServerUrl"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:layout_weight="1"
-                    android:text="Server gestoppt"
-                    android:textColor="@color/text_muted"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- Section 3: Cast Dashboard URL -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/section_gap"
-            android:background="@color/panel_dark"
-            android:orientation="vertical"
-            android:padding="@dimen/panel_padding">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="3. DashHub / URL via DashCast senden"
-                android:textColor="@color/accent_blue"
-                android:textSize="@dimen/section_title_sp"
-                android:textStyle="bold" />
-
-            <EditText
-                android:id="@+id/etCastUrl"
-                android:layout_width="match_parent"
-                android:layout_height="@dimen/input_height"
-                android:layout_marginTop="6dp"
-                android:background="@color/surface_dark"
-                android:hint="http://192.168.x.x:8765/"
-                android:inputType="textUri"
-                android:paddingHorizontal="10dp"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_muted"
-                android:textSize="13sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <CheckBox
-                    android:id="@+id/cbForceReload"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:checked="true"
-                    android:text="Force"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
-
-                <CheckBox
-                    android:id="@+id/cbKeepAlive"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:checked="true"
-                    android:text="Keep-Alive (s):"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
-
-                <EditText
-                    android:id="@+id/etKeepAliveSec"
-                    android:layout_width="68dp"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="4dp"
-                    android:background="@color/surface_dark"
-                    android:inputType="number"
-                    android:paddingHorizontal="8dp"
-                    android:text="480"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnCastUrl"
+                    android:id="@+id/btnStartBackup"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Auf Nest Hub casten (DashCast)" />
+                    android:text="WLAN-Backup starten" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnStopKeepAlive"
+                    android:id="@+id/btnCancelBackup"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
-                    android:text="Keep-Alive Aus"
-                    android:textColor="@color/text_primary" />
+                    android:text="Abbrechen"
+                    android:textColor="@color/status_err" />
             </LinearLayout>
-        </LinearLayout>
-    </LinearLayout>
 
-    <!-- TAB 2: Lokaler Live-Dashboard-Editor & Responsive Portrait/Landscape Konfiguration -->
-    <LinearLayout
-        android:id="@+id/tabEditor"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingBottom="8dp"
-        android:visibility="gone">
-
-        <!-- Responsive Layout & Breakpoint Panel -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@color/panel_dark"
-            android:orientation="vertical"
-            android:padding="@dimen/panel_padding">
-
-            <LinearLayout
+            <ProgressBar
+                android:id="@+id/pbBackup"
+                style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Responsive Layout-Editor (Hoch-/Querformat)"
-                    android:textColor="@color/accent_blue"
-                    android:textSize="@dimen/section_title_sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvLayoutRev"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Rev 1"
-                    android:textColor="@color/status_ok"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+                android:layout_height="12dp"
+                android:layout_marginTop="8dp"
+                android:max="100"
+                android:progress="0" />
 
             <TextView
-                android:id="@+id/tvResponsiveStatus"
+                android:id="@+id/tvBackupStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:background="@color/surface_dark"
-                android:padding="6dp"
-                android:text="Breakpoint wird ermittelt..."
-                android:textColor="@color/status_ok"
-                android:textSize="11sp"
+                android:text="Status: Bereit (0%)"
+                android:textColor="@color/accent_blue"
+                android:textSize="12sp"
                 android:textStyle="bold" />
-
-            <!-- Portrait & Landscape Column Spinners -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Hoch:"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
-
-                <Spinner
-                    android:id="@+id/spPortraitColumns"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_marginStart="4dp"
-                    android:layout_weight="1"
-                    android:background="@color/surface_dark" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="Quer:"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
-
-                <Spinner
-                    android:id="@+id/spGridColumns"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_marginStart="4dp"
-                    android:layout_weight="1"
-                    android:background="@color/surface_dark" />
-            </LinearLayout>
-
-            <!-- Orientation Mode & UI Density Spinners -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Modus:"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
-
-                <Spinner
-                    android:id="@+id/spOrientationMode"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_marginStart="4dp"
-                    android:layout_weight="1"
-                    android:background="@color/surface_dark" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="Dichte:"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
-
-                <Spinner
-                    android:id="@+id/spDensityMode"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_marginStart="4dp"
-                    android:layout_weight="1"
-                    android:background="@color/surface_dark" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnResetLayout"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="6dp"
-                    android:text="Reset"
-                    android:textColor="@color/text_primary"
-                    android:textSize="11sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- Active Tiles List -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/section_gap"
-            android:background="@color/panel_dark"
-            android:orientation="vertical"
-            android:padding="@dimen/panel_padding">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Aktive Kacheln &amp; Widgets (Reihenfolge)"
+                android:layout_marginTop="10dp"
+                android:text="Gespeicherte lokale Backups"
                 android:textColor="@color/accent_blue"
-                android:textSize="@dimen/section_title_sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <LinearLayout
-                android:id="@+id/llWidgetList"
+                android:id="@+id/llBackupList"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="4dp"
                 android:orientation="vertical" />
         </LinearLayout>
 
-        <!-- Add / Edit Widget Form -->
+        <!-- VIEW 5: Skript-Speicher & Live-Ausführung -->
         <LinearLayout
+            android:id="@+id/tabScripts"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/section_gap"
             android:background="@color/panel_dark"
             android:orientation="vertical"
-            android:padding="@dimen/panel_padding">
+            android:padding="@dimen/panel_padding"
+            android:visibility="gone">
 
             <TextView
-                android:id="@+id/tvWidgetFormTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Kachel konfigurieren / neu anlegen"
+                android:text="Skript- &amp; Makro-Manager (Laufzeit-Ausführung)"
                 android:textColor="@color/accent_blue"
                 android:textSize="@dimen/section_title_sp"
                 android:textStyle="bold" />
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
-
-                <Spinner
-                    android:id="@+id/spWidgetType"
-                    android:layout_width="0dp"
-                    android:layout_height="@dimen/input_height"
-                    android:layout_weight="1"
-                    android:background="@color/surface_dark" />
-
-                <Spinner
-                    android:id="@+id/spWidgetSpan"
-                    android:layout_width="96dp"
-                    android:layout_height="@dimen/input_height"
-                    android:layout_marginStart="6dp"
-                    android:background="@color/surface_dark" />
-            </LinearLayout>
-
-            <EditText
-                android:id="@+id/etWidgetTitle"
+            <Spinner
+                android:id="@+id/spScripts"
                 android:layout_width="match_parent"
                 android:layout_height="@dimen/input_height"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="8dp"
                 android:background="@color/surface_dark"
-                android:hint="Kachel-Titel (z. B. Wohnzimmer-Szene)"
-                android:paddingHorizontal="10dp"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_muted"
-                android:textSize="13sp" />
-
-            <EditText
-                android:id="@+id/etWidgetSubtitle"
-                android:layout_width="match_parent"
-                android:layout_height="@dimen/input_height"
-                android:layout_marginTop="6dp"
-                android:background="@color/surface_dark"
-                android:hint="Untertitel / Notiztext / Button-Beschriftung"
-                android:paddingHorizontal="10dp"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_muted"
-                android:textSize="13sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Farbe:"
-                    android:textColor="@color/text_muted"
-                    android:textSize="12sp" />
-
-                <Spinner
-                    android:id="@+id/spWidgetColor"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:background="@color/surface_dark" />
-
-                <CheckBox
-                    android:id="@+id/cbWidgetEnabled"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:checked="true"
-                    android:text="Aktiv"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <EditText
-                android:id="@+id/etWidgetUrl"
-                android:layout_width="match_parent"
-                android:layout_height="@dimen/input_height"
-                android:layout_marginTop="6dp"
-                android:background="@color/surface_dark"
-                android:hint="URL (nur für Typ 'iframe')"
-                android:inputType="textUri"
-                android:paddingHorizontal="10dp"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_muted"
-                android:textSize="13sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Skript (action_button):"
-                    android:textColor="@color/text_muted"
-                    android:textSize="11sp" />
-
-                <Spinner
-                    android:id="@+id/spWidgetScript"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:background="@color/surface_dark" />
-            </LinearLayout>
+                android:padding="8dp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -737,559 +1694,296 @@
                 android:orientation="horizontal">
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnAddWidget"
+                    android:id="@+id/btnRunScript"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="+ Kachel hinzufügen" />
+                    android:layout_weight="1.2"
+                    android:text="▶ Ausführen" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSaveWidget"
+                    android:id="@+id/btnNewScript"
                     style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:text="Änderung speichern"
+                    android:text="+ Neu"
                     android:textColor="@color/text_primary" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSaveScript"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:text="Speichern"
+                    android:textColor="@color/text_primary" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDeleteScript"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:text="✕"
+                    android:textColor="@color/status_err" />
             </LinearLayout>
-        </LinearLayout>
-    </LinearLayout>
-
-    <!-- TAB 3: Skript-Speicher & Live-Ausführung -->
-    <LinearLayout
-        android:id="@+id/tabScripts"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/panel_dark"
-        android:orientation="vertical"
-        android:padding="@dimen/panel_padding"
-        android:visibility="gone">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Skript- &amp; Makro-Manager (Laufzeit-Ausführung)"
-            android:textColor="@color/accent_blue"
-            android:textSize="@dimen/section_title_sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="Lege Makros oder lokale Shell-Skripte in scripts.json ab und starte sie per Button, Event oder Nest-Hub-Kachel ohne Neukompilierung."
-            android:textColor="@color/text_muted"
-            android:textSize="11sp" />
-
-        <Spinner
-            android:id="@+id/spScripts"
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/input_height"
-            android:layout_marginTop="8dp"
-            android:background="@color/surface_dark"
-            android:padding="8dp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnRunScript"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1.2"
-                android:text="▶ Ausführen" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnNewScript"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:text="+ Neu"
-                android:textColor="@color/text_primary" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnSaveScript"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:text="Speichern"
-                android:textColor="@color/text_primary" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnDeleteScript"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:text="✕"
-                android:textColor="@color/status_err" />
-        </LinearLayout>
-
-        <EditText
-            android:id="@+id/etScriptName"
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/input_height"
-            android:layout_marginTop="8dp"
-            android:background="@color/surface_dark"
-            android:hint="Skript-Name"
-            android:paddingHorizontal="10dp"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_muted"
-            android:textSize="13sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
-
-            <Spinner
-                android:id="@+id/spScriptType"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                android:background="@color/surface_dark" />
-
-            <Spinner
-                android:id="@+id/spScriptTrigger"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginStart="6dp"
-                android:layout_weight="1.2"
-                android:background="@color/surface_dark" />
-        </LinearLayout>
-
-        <EditText
-            android:id="@+id/etScriptCode"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="@color/console_bg"
-            android:fontFamily="monospace"
-            android:gravity="top|start"
-            android:hint="Makro-Befehle oder Shell-Code..."
-            android:inputType="textMultiLine|textNoSuggestions"
-            android:minLines="5"
-            android:padding="10dp"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_muted"
-            android:textSize="12sp" />
-
-        <TextView
-            android:id="@+id/tvScriptStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Status: Bereit"
-            android:textColor="@color/accent_blue"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Makro-Befehle: LOG, SLEEP, DASHHUB_START, DASHHUB_STOP, CONNECT, CAST $DASHHUB_URL, VOLUME, MUTE, STOP_APP, ADD_NOTE Titel | Text, HTTP_GET, HTTP_POST · Shell-Typ nutzt /system/bin/sh"
-            android:textColor="@color/text_muted"
-            android:textSize="10sp" />
-    </LinearLayout>
-
-    <!-- TAB 4: System & Netzwerk Diagnose -->
-    <LinearLayout
-        android:id="@+id/tabDiagnostics"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/panel_dark"
-        android:orientation="vertical"
-        android:padding="@dimen/panel_padding"
-        android:visibility="gone">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Android &amp; OMACHI Netzwerk-Diagnose"
-            android:textColor="@color/accent_blue"
-            android:textSize="@dimen/section_title_sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Prüft sequentiell Android-Umgebung, LAN-IPv4, Multicast-Fähigkeit, Nest-Hub-Port (8009) und GitHub-Erreichbarkeit. Alle Schritte schreiben live in debug.log."
-            android:textColor="@color/text_muted"
-            android:textSize="12sp" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnRunDiagnostics"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Vollständige Diagnose starten" />
-
-        <TextView
-            android:id="@+id/tvDiagResult"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="Letzter Rückgabewert: —"
-            android:textColor="@color/accent_blue"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- TAB 5: GitHub Selbst-Update -->
-    <LinearLayout
-        android:id="@+id/tabUpdate"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/panel_dark"
-        android:orientation="vertical"
-        android:padding="@dimen/panel_padding"
-        android:visibility="gone">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="GitHub Selbst-Update (Branch: main)"
-            android:textColor="@color/accent_blue"
-            android:textSize="@dimen/section_title_sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvRepoInfo"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="https://github.com/MikeBrot/nest-hub-custom-os"
-            android:textColor="@color/text_muted"
-            android:textSize="12sp" />
-
-        <TextView
-            android:id="@+id/tvLocalCommit"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="Lokaler Build-Commit: —"
-            android:textColor="@color/text_primary"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/tvRemoteCommit"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Remote Commit (main): noch nicht geprüft"
-            android:textColor="@color/text_primary"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/tvUpdateDetail"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Status: Bereit"
-            android:textColor="@color/accent_blue"
-            android:textSize="13sp" />
-
-        <CheckBox
-            android:id="@+id/cbAutoUpdate"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:checked="true"
-            android:text="Bei jedem App-Start auf GitHub (main) prüfen"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnCheckUpdate"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Auf Updates prüfen" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnDownloadApk"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:text="APK-Update installieren"
-                android:textColor="@color/text_primary" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <!-- TAB 6: Visueller 1024x600 Landscape-Editor & Drag-and-Drop-Preview -->
-    <LinearLayout
-        android:id="@+id/tabPreview"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/panel_dark"
-        android:orientation="vertical"
-        android:padding="@dimen/panel_padding"
-        android:visibility="gone">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Visuelle Landscape-Vorschau (1024×600 Drag &amp; Drop)"
-            android:textColor="@color/accent_blue"
-            android:textSize="@dimen/section_title_sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvPreviewUrl"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="Starte lokalen DashHub-Server für Echtzeit-Vorschau..."
-            android:textColor="@color/text_muted"
-            android:textSize="11sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnPreviewReload"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:text="Vorschau neu laden"
-                android:textColor="@color/text_primary"
-                android:textSize="11sp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnPreviewPushCast"
-                android:layout_width="0dp"
-                android:layout_height="38dp"
-                android:layout_marginStart="6dp"
-                android:layout_weight="1"
-                android:text="Live auf Nest Hub senden"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <WebView
-            android:id="@+id/wvLandscapePreview"
-            android:layout_width="match_parent"
-            android:layout_height="390dp"
-            android:layout_marginTop="8dp"
-            android:background="@color/console_bg" />
-    </LinearLayout>
-
-    <!-- TAB 7: WLAN-Betriebssystem-Backup (OS-Dump & Snapshot) -->
-    <LinearLayout
-        android:id="@+id/tabBackup"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/panel_dark"
-        android:orientation="vertical"
-        android:padding="@dimen/panel_padding"
-        android:visibility="gone">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="WLAN-Betriebssystem-Backup (OS-Snapshot / Image-Stream)"
-            android:textColor="@color/accent_blue"
-            android:textSize="@dimen/section_title_sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="Sichert Nest-Hub-Systemdaten über WLAN (Port 8008/8009 + Custom-OS-Konfig als .zip) oder streamt ein vollständiges OS-Image (.img/.tar.gz) von einer Custom-OS LAN-Backup-URL."
-            android:textColor="@color/text_muted"
-            android:textSize="11sp" />
-
-        <Spinner
-            android:id="@+id/spBackupMode"
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/input_height"
-            android:layout_marginTop="8dp"
-            android:background="@color/surface_dark"
-            android:padding="8dp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
 
             <EditText
-                android:id="@+id/etBackupHost"
-                android:layout_width="0dp"
+                android:id="@+id/etScriptName"
+                android:layout_width="match_parent"
                 android:layout_height="@dimen/input_height"
-                android:layout_weight="1"
+                android:layout_marginTop="8dp"
                 android:background="@color/surface_dark"
-                android:hint="Nest Hub IP (z. B. 192.168.178.50)"
-                android:inputType="textUri"
+                android:hint="Skript-Name"
                 android:paddingHorizontal="10dp"
                 android:textColor="@color/text_primary"
                 android:textColorHint="@color/text_muted"
                 android:textSize="13sp" />
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <Spinner
+                    android:id="@+id/spScriptType"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:background="@color/surface_dark" />
+
+                <Spinner
+                    android:id="@+id/spScriptTrigger"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1.2"
+                    android:background="@color/surface_dark" />
+            </LinearLayout>
+
             <EditText
-                android:id="@+id/etBackupPort"
-                android:layout_width="74dp"
-                android:layout_height="@dimen/input_height"
-                android:layout_marginStart="6dp"
-                android:background="@color/surface_dark"
-                android:hint="8008"
-                android:inputType="number"
-                android:paddingHorizontal="10dp"
-                android:text="8008"
+                android:id="@+id/etScriptCode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@color/console_bg"
+                android:fontFamily="monospace"
+                android:gravity="top|start"
+                android:hint="Makro-Befehle oder Shell-Code..."
+                android:inputType="textMultiLine|textNoSuggestions"
+                android:minLines="5"
+                android:padding="10dp"
                 android:textColor="@color/text_primary"
-                android:textSize="13sp" />
+                android:textColorHint="@color/text_muted"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvScriptStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Status: Bereit"
+                android:textColor="@color/accent_blue"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Makro-Befehle: LOG, SLEEP, DASHHUB_START, CONNECT, CAST $DASHHUB_URL, VOLUME, MUTE, STOP_APP, ADD_NOTE, MEDIA_PLAY, MEDIA_STOP, IOT_ACTION, AI_ASK, HTTP_GET, HTTP_POST"
+                android:textColor="@color/text_muted"
+                android:textSize="10sp" />
         </LinearLayout>
 
-        <EditText
-            android:id="@+id/etBackupImageUrl"
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/input_height"
-            android:layout_marginTop="6dp"
-            android:background="@color/surface_dark"
-            android:hint="Custom-OS Image-URL (nur für Image-Stream, z. B. http://192.168.178.50:8080/os.img)"
-            android:inputType="textUri"
-            android:paddingHorizontal="10dp"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_muted"
-            android:textSize="12sp" />
-
-        <EditText
-            android:id="@+id/etBackupDir"
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/input_height"
-            android:layout_marginTop="6dp"
-            android:background="@color/surface_dark"
-            android:hint="Lokaler Zielordner für Backups"
-            android:inputType="textUri"
-            android:paddingHorizontal="10dp"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_muted"
-            android:textSize="12sp" />
-
+        <!-- VIEW 6: System-Diagnose & Berechtigungsmanagement -->
         <LinearLayout
+            android:id="@+id/tabDiagnostics"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
+            android:background="@color/panel_dark"
+            android:orientation="vertical"
+            android:padding="@dimen/panel_padding"
+            android:visibility="gone">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnStartBackup"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="WLAN-Backup starten" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnCancelBackup"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+            <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:text="Abbrechen"
-                android:textColor="@color/status_err" />
+                android:text="Berechtigungsmanagement &amp; Netzwerk-Diagnose"
+                android:textColor="@color/accent_blue"
+                android:textSize="@dimen/section_title_sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/llPermissionsList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnGrantInstallPerm"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="APK-Installationsrecht (Unbekannte Quellen) öffnen"
+                android:textColor="@color/text_primary"
+                android:textSize="11.5sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRunDiagnostics"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Vollständige Netzwerk- &amp; Cast-Diagnose starten" />
+
+            <TextView
+                android:id="@+id/tvDiagResult"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Letzter Rückgabewert: —"
+                android:textColor="@color/accent_blue"
+                android:textSize="13sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <ProgressBar
-            android:id="@+id/pbBackup"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="12dp"
-            android:layout_marginTop="8dp"
-            android:max="100"
-            android:progress="0" />
-
-        <TextView
-            android:id="@+id/tvBackupStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Status: Bereit (0%)"
-            android:textColor="@color/accent_blue"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="Gespeicherte lokale Backups"
-            android:textColor="@color/accent_blue"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
+        <!-- VIEW 7: Update-Center (GitHub Selbst-Update) -->
         <LinearLayout
-            android:id="@+id/llBackupList"
+            android:id="@+id/tabUpdate"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:orientation="vertical" />
-    </LinearLayout>
+            android:background="@color/panel_dark"
+            android:orientation="vertical"
+            android:padding="@dimen/panel_padding"
+            android:visibility="gone">
 
-    <!-- TAB 8: Benutzerhandbuch & Funktions-Erklärung -->
-    <LinearLayout
-        android:id="@+id/tabManual"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/panel_dark"
-        android:orientation="vertical"
-        android:padding="@dimen/panel_padding"
-        android:visibility="gone">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Update-Center — GitHub Selbst-Update (main)"
+                android:textColor="@color/accent_blue"
+                android:textSize="@dimen/section_title_sp"
+                android:textStyle="bold" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Benutzerhandbuch — Nest Hub Custom OS v1.4.5"
-            android:textColor="@color/accent_blue"
-            android:textSize="@dimen/section_title_sp"
-            android:textStyle="bold" />
+            <TextView
+                android:id="@+id/tvRepoInfo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="https://github.com/MikeBrot/nest-hub-custom-os"
+                android:textColor="@color/text_muted"
+                android:textSize="12sp" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="Hier findest du alle Funktionen, Buttons und Befehle der App erklärt. Über '? Hilfe' oben rechts kannst du zusätzlich in jeder einzelnen Ansicht die passenden Erklärungen direkt einblenden."
-            android:textColor="@color/text_muted"
-            android:textSize="11sp" />
+            <TextView
+                android:id="@+id/tvLocalCommit"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Lokaler Build-Commit: —"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
 
-        <EditText
-            android:id="@+id/etManualFilter"
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/input_height"
-            android:layout_marginTop="8dp"
-            android:background="@color/surface_dark"
-            android:hint="Handbuch durchsuchen (z. B. DashCast, Drag, Backup, Makro)..."
-            android:inputType="text"
-            android:paddingHorizontal="10dp"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_muted"
-            android:textSize="12sp" />
+            <TextView
+                android:id="@+id/tvRemoteCommit"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Remote Commit (main): noch nicht geprüft"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
 
+            <TextView
+                android:id="@+id/tvUpdateDetail"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Status: Bereit"
+                android:textColor="@color/accent_blue"
+                android:textSize="13sp" />
+
+            <CheckBox
+                android:id="@+id/cbAutoUpdate"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:checked="true"
+                android:text="Bei jedem App-Start auf GitHub (main) prüfen"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCheckUpdate"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Auf Updates prüfen" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDownloadApk"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:text="APK-Update installieren"
+                    android:textColor="@color/text_primary" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- VIEW 8: Offline-Benutzerhandbuch & Funktions-Erklärung -->
         <LinearLayout
-            android:id="@+id/llManualContent"
+            android:id="@+id/tabManual"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="vertical" />
-    </LinearLayout>
+            android:background="@color/panel_dark"
+            android:orientation="vertical"
+            android:padding="@dimen/panel_padding"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Offline-Benutzerhandbuch — Nest Hub Custom OS v1.6.0"
+                android:textColor="@color/accent_blue"
+                android:textSize="@dimen/section_title_sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Alle Funktionen, Buttons, Swipe-Gesten, Web-Player, Tuya/eWeLink/Alexa-Integrationen und KI/3D-Avatar-Optionen offline erklärt."
+                android:textColor="@color/text_muted"
+                android:textSize="11sp" />
+
+            <EditText
+                android:id="@+id/etManualFilter"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/input_height"
+                android:layout_marginTop="8dp"
+                android:background="@color/surface_dark"
+                android:hint="Handbuch durchsuchen (z. B. Swipe, Tuya, eWeLink, Alexa, KI, Player)..."
+                android:inputType="text"
+                android:paddingHorizontal="10dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:id="@+id/llManualContent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical" />
+        </LinearLayout>
     </FrameLayout>
 </LinearLayout>

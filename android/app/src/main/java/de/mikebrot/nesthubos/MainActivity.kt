@@ -1,6 +1,7 @@
 package de.mikebrot.nesthubos
 
 import android.annotation.SuppressLint
+import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -10,6 +11,8 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.Window
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.AdapterView
@@ -62,7 +65,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var svMainContent: ScrollView
     private lateinit var tabViews: List<View>
 
-    // Software-Modus views
+    // Software-Modus & Web-Player views
     private lateinit var tvConnStatus: TextView
     private lateinit var spDevices: Spinner
     private lateinit var etHost: EditText
@@ -77,28 +80,64 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cbForceReload: CheckBox
     private lateinit var cbKeepAlive: CheckBox
     private lateinit var etKeepAliveSec: EditText
+    private lateinit var spMediaPreset: Spinner
+    private lateinit var etMediaStreamUrl: EditText
 
-    // Responsive Editor views
+    // Visual Landscape Preview views + Fullscreen Dialog
+    private lateinit var tvPreviewUrl: TextView
+    private lateinit var spPreviewMode: Spinner
+    private lateinit var wvLandscapePreview: WebView
+    private var fullscreenPreviewDialog: Dialog? = null
+
+    // Flexible Launcher Editor & Multi-Select views
     private lateinit var tvLayoutRev: TextView
     private lateinit var tvResponsiveStatus: TextView
     private lateinit var spPortraitColumns: Spinner
     private lateinit var spGridColumns: Spinner
     private lateinit var spOrientationMode: Spinner
     private lateinit var spDensityMode: Spinner
+    private lateinit var spEditorPage: Spinner
+    private lateinit var etNewPageName: EditText
+    private lateinit var cbSelectAllWidgets: CheckBox
     private lateinit var llWidgetList: LinearLayout
     private lateinit var tvWidgetFormTitle: TextView
     private lateinit var spWidgetType: Spinner
     private lateinit var spWidgetSpan: Spinner
+    private lateinit var spWidgetShape: Spinner
+    private lateinit var spWidgetBorder: Spinner
+    private lateinit var etWidgetIcon: EditText
+    private lateinit var seekWidgetOpacity: SeekBar
     private lateinit var etWidgetTitle: EditText
     private lateinit var etWidgetSubtitle: EditText
     private lateinit var spWidgetColor: Spinner
     private lateinit var cbWidgetEnabled: CheckBox
     private lateinit var etWidgetUrl: EditText
+    private lateinit var spWidgetActionType: Spinner
     private lateinit var spWidgetScript: Spinner
+    private lateinit var spWidgetIotTarget: Spinner
+    private lateinit var etWidgetActionPayload: EditText
 
-    // Visual Landscape Preview views
-    private lateinit var tvPreviewUrl: TextView
-    private lateinit var wvLandscapePreview: WebView
+    // Smart Home & Local AI views
+    private lateinit var llIotDeviceList: LinearLayout
+    private lateinit var etIotName: EditText
+    private lateinit var spIotProvider: Spinner
+    private lateinit var spIotType: Spinner
+    private lateinit var etIotHost: EditText
+    private lateinit var etIotRemoteId: EditText
+    private lateinit var etIotEndpointUrl: EditText
+    private lateinit var etTuyaClientId: EditText
+    private lateinit var etTuyaSecret: EditText
+    private lateinit var etEwelinkToken: EditText
+    private lateinit var etAlexaToken: EditText
+    private lateinit var spAiProvider: Spinner
+    private lateinit var spAvatarStyle: Spinner
+    private lateinit var etAiBaseUrl: EditText
+    private lateinit var etAiModel: EditText
+    private lateinit var etAiApiKey: EditText
+    private lateinit var cbAiTts: CheckBox
+    private lateinit var cbFloatingAvatar: CheckBox
+    private lateinit var etAiTestPrompt: EditText
+    private lateinit var tvAiLastReply: TextView
 
     // WLAN OS-Backup views
     private lateinit var spBackupMode: Spinner
@@ -119,7 +158,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etScriptCode: EditText
     private lateinit var tvScriptStatus: TextView
 
-    // Diagnostics, Updater & Log views
+    // Diagnostics, Permissions, Updater & Log views
+    private lateinit var llPermissionsList: LinearLayout
     private lateinit var tvDiagResult: TextView
     private lateinit var tvLocalCommit: TextView
     private lateinit var tvRemoteCommit: TextView
@@ -129,14 +169,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvLogConsole: TextView
 
     private val discoveredDevices = mutableListOf<DiscoveredCastDevice>()
+    private val selectedWidgetIds = mutableSetOf<String>()
     private lateinit var deviceAdapter: ArrayAdapter<String>
     private lateinit var scriptSpinnerAdapter: ArrayAdapter<String>
     private lateinit var widgetScriptAdapter: ArrayAdapter<String>
+    private lateinit var widgetIotAdapter: ArrayAdapter<String>
+    private lateinit var editorPageAdapter: ArrayAdapter<String>
 
     private var muted = false
     private var latestApkUrl: String? = null
     private var editingWidgetId: String? = null
     private var editingScriptId: String? = null
+    private var editingIotId: String? = null
     private var activeTabIndex: Int = 0
     private var showContextHelp: Boolean = false
     private var landscapeRailVisible: Boolean = true
@@ -145,9 +189,10 @@ class MainActivity : AppCompatActivity() {
     private var previewLoaded = false
 
     private val navTitles = listOf(
-        "Software-Modus",
+        "Launcher & Player",
         "Preview",
         "Editor",
+        "Smart Home & KI",
         "Backup",
         "Skripte",
         "Diagnose",
@@ -159,6 +204,7 @@ class MainActivity : AppCompatActivity() {
         R.id.nav_software,
         R.id.nav_preview,
         R.id.nav_editor,
+        R.id.nav_smarthome_ai,
         R.id.nav_backup,
         R.id.nav_scripts,
         R.id.nav_diagnostics,
@@ -186,6 +232,10 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread { refreshScriptSpinners(list) }
     }
 
+    private val iotListener: (List<SmartHomeDevice>) -> Unit = { list ->
+        runOnUiThread { renderIotDevices(list) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -208,6 +258,8 @@ class MainActivity : AppCompatActivity() {
         setupTabsAndLeftNav()
         setupEditorSpinners()
         setupScriptSpinners()
+        setupMediaPresets()
+        setupSmartHomeAndAiControls()
         setupPreviewWebView()
         setupBackupControls()
         loadPreferences()
@@ -217,6 +269,7 @@ class MainActivity : AppCompatActivity() {
             ?: savedLayout.lastActiveTab
         editingWidgetId = savedInstanceState?.getString(KEY_EDIT_WIDGET_ID)
         editingScriptId = savedInstanceState?.getString(KEY_EDIT_SCRIPT_ID)
+        editingIotId = savedInstanceState?.getString(KEY_EDIT_IOT_ID)
         val savedScrollY = savedInstanceState?.getInt(KEY_SCROLL_Y, 0) ?: 0
         if (savedInstanceState != null) {
             showContextHelp = savedInstanceState.getBoolean(KEY_SHOW_HELP, showContextHelp)
@@ -226,10 +279,10 @@ class MainActivity : AppCompatActivity() {
         setupListeners()
         svLandscapeNavRail?.visibility = if (landscapeRailVisible) View.VISIBLE else View.GONE
 
-        // Apply active view, context help banner, manual content, and live runtime state
-        selectView(activeTabIndex.coerceIn(0, 7))
+        selectView(activeTabIndex.coerceIn(0, 8))
         updateContextHelpUi()
         renderManualContent("")
+        renderPermissionsStatus()
         syncServerUi(appState.dashHubServer.isRunning, appState.dashHubServer.lanUrl)
         val snap = appState.castClient.getStatusSnapshot()
         syncConnectionUi(snap.connected, snap.host)
@@ -240,9 +293,11 @@ class MainActivity : AppCompatActivity() {
         appState.logStore.addListener(logListener)
         appState.layoutStore.addListener(layoutListener)
         appState.scriptManager.addListener(scriptsListener)
+        appState.smartHomeManager.addListener(iotListener)
 
         renderEditorWidgetList(savedLayout)
         refreshScriptSpinners(appState.scriptManager.listScripts())
+        renderIotDevices(appState.smartHomeManager.listDevices())
         refreshBackupList()
 
         editingWidgetId?.let { id ->
@@ -275,11 +330,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        renderPermissionsStatus()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(KEY_ACTIVE_TAB, activeTabIndex)
         outState.putString(KEY_EDIT_WIDGET_ID, editingWidgetId)
         outState.putString(KEY_EDIT_SCRIPT_ID, editingScriptId)
+        outState.putString(KEY_EDIT_IOT_ID, editingIotId)
         outState.putInt(KEY_SCROLL_Y, svMainContent.scrollY)
         outState.putBoolean(KEY_SHOW_HELP, showContextHelp)
         outState.putBoolean(KEY_RAIL_VISIBLE, landscapeRailVisible)
@@ -327,6 +388,12 @@ class MainActivity : AppCompatActivity() {
         cbForceReload = findViewById(R.id.cbForceReload)
         cbKeepAlive = findViewById(R.id.cbKeepAlive)
         etKeepAliveSec = findViewById(R.id.etKeepAliveSec)
+        spMediaPreset = findViewById(R.id.spMediaPreset)
+        etMediaStreamUrl = findViewById(R.id.etMediaStreamUrl)
+
+        tvPreviewUrl = findViewById(R.id.tvPreviewUrl)
+        spPreviewMode = findViewById(R.id.spPreviewMode)
+        wvLandscapePreview = findViewById(R.id.wvLandscapePreview)
 
         tvLayoutRev = findViewById(R.id.tvLayoutRev)
         tvResponsiveStatus = findViewById(R.id.tvResponsiveStatus)
@@ -334,19 +401,47 @@ class MainActivity : AppCompatActivity() {
         spGridColumns = findViewById(R.id.spGridColumns)
         spOrientationMode = findViewById(R.id.spOrientationMode)
         spDensityMode = findViewById(R.id.spDensityMode)
+        spEditorPage = findViewById(R.id.spEditorPage)
+        etNewPageName = findViewById(R.id.etNewPageName)
+        cbSelectAllWidgets = findViewById(R.id.cbSelectAllWidgets)
         llWidgetList = findViewById(R.id.llWidgetList)
         tvWidgetFormTitle = findViewById(R.id.tvWidgetFormTitle)
         spWidgetType = findViewById(R.id.spWidgetType)
         spWidgetSpan = findViewById(R.id.spWidgetSpan)
+        spWidgetShape = findViewById(R.id.spWidgetShape)
+        spWidgetBorder = findViewById(R.id.spWidgetBorder)
+        etWidgetIcon = findViewById(R.id.etWidgetIcon)
+        seekWidgetOpacity = findViewById(R.id.seekWidgetOpacity)
         etWidgetTitle = findViewById(R.id.etWidgetTitle)
         etWidgetSubtitle = findViewById(R.id.etWidgetSubtitle)
         spWidgetColor = findViewById(R.id.spWidgetColor)
         cbWidgetEnabled = findViewById(R.id.cbWidgetEnabled)
         etWidgetUrl = findViewById(R.id.etWidgetUrl)
+        spWidgetActionType = findViewById(R.id.spWidgetActionType)
         spWidgetScript = findViewById(R.id.spWidgetScript)
+        spWidgetIotTarget = findViewById(R.id.spWidgetIotTarget)
+        etWidgetActionPayload = findViewById(R.id.etWidgetActionPayload)
 
-        tvPreviewUrl = findViewById(R.id.tvPreviewUrl)
-        wvLandscapePreview = findViewById(R.id.wvLandscapePreview)
+        llIotDeviceList = findViewById(R.id.llIotDeviceList)
+        etIotName = findViewById(R.id.etIotName)
+        spIotProvider = findViewById(R.id.spIotProvider)
+        spIotType = findViewById(R.id.spIotType)
+        etIotHost = findViewById(R.id.etIotHost)
+        etIotRemoteId = findViewById(R.id.etIotRemoteId)
+        etIotEndpointUrl = findViewById(R.id.etIotEndpointUrl)
+        etTuyaClientId = findViewById(R.id.etTuyaClientId)
+        etTuyaSecret = findViewById(R.id.etTuyaSecret)
+        etEwelinkToken = findViewById(R.id.etEwelinkToken)
+        etAlexaToken = findViewById(R.id.etAlexaToken)
+        spAiProvider = findViewById(R.id.spAiProvider)
+        spAvatarStyle = findViewById(R.id.spAvatarStyle)
+        etAiBaseUrl = findViewById(R.id.etAiBaseUrl)
+        etAiModel = findViewById(R.id.etAiModel)
+        etAiApiKey = findViewById(R.id.etAiApiKey)
+        cbAiTts = findViewById(R.id.cbAiTts)
+        cbFloatingAvatar = findViewById(R.id.cbFloatingAvatar)
+        etAiTestPrompt = findViewById(R.id.etAiTestPrompt)
+        tvAiLastReply = findViewById(R.id.tvAiLastReply)
 
         spBackupMode = findViewById(R.id.spBackupMode)
         etBackupHost = findViewById(R.id.etBackupHost)
@@ -365,6 +460,7 @@ class MainActivity : AppCompatActivity() {
         etScriptCode = findViewById(R.id.etScriptCode)
         tvScriptStatus = findViewById(R.id.tvScriptStatus)
 
+        llPermissionsList = findViewById(R.id.llPermissionsList)
         tvDiagResult = findViewById(R.id.tvDiagResult)
         tvLocalCommit = findViewById(R.id.tvLocalCommit)
         tvRemoteCommit = findViewById(R.id.tvRemoteCommit)
@@ -387,6 +483,7 @@ class MainActivity : AppCompatActivity() {
             findViewById(R.id.tabSoftware),
             findViewById(R.id.tabPreview),
             findViewById(R.id.tabEditor),
+            findViewById(R.id.tabSmartHomeAi),
             findViewById(R.id.tabBackup),
             findViewById(R.id.tabScripts),
             findViewById(R.id.tabDiagnostics),
@@ -402,22 +499,17 @@ class MainActivity : AppCompatActivity() {
                     selectView(tab.position)
                 }
             }
-
             override fun onTabUnselected(tab: TabLayout.Tab) = Unit
             override fun onTabReselected(tab: TabLayout.Tab) = Unit
         })
 
-        // Left Drawer NavigationView handler
         navView.setNavigationItemSelectedListener { item ->
             val idx = navMenuIds.indexOf(item.itemId)
-            if (idx >= 0) {
-                selectView(idx)
-            }
+            if (idx >= 0) selectView(idx)
             drawerLayout.closeDrawer(GravityCompat.START)
             true
         }
 
-        // Build collapsible Landscape Left Sidebar buttons when in Landscape layout
         llLandscapeNavRail?.let { rail ->
             rail.removeAllViews()
             landscapeNavButtons.clear()
@@ -425,16 +517,16 @@ class MainActivity : AppCompatActivity() {
             navTitles.forEachIndexed { idx, title ->
                 val btn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                     text = "${idx + 1}. $title"
-                    textSize = 11.5f
+                    textSize = 11f
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
                     isAllCaps = false
                     insetTop = 0
                     insetBottom = 0
-                    setPadding((10 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                    setPadding((9 * density).toInt(), (5 * density).toInt(), (7 * density).toInt(), (5 * density).toInt())
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
-                        (38 * density).toInt(),
-                    ).apply { bottomMargin = (5 * density).toInt() }
+                        (36 * density).toInt(),
+                    ).apply { bottomMargin = (4 * density).toInt() }
                     setOnClickListener { selectView(idx) }
                 }
                 landscapeNavButtons.add(btn)
@@ -450,7 +542,6 @@ class MainActivity : AppCompatActivity() {
             view.visibility = if (idx == safeIdx) View.VISIBLE else View.GONE
         }
 
-        // Sync TabLayout, NavigationView, and Landscape Left Sidebar highlight
         suppressTabSelection = true
         tabLayout.getTabAt(safeIdx)?.select()
         suppressTabSelection = false
@@ -465,7 +556,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // View-specific hooks
         when (safeIdx) {
             HelpGuideCatalog.VIEW_PREVIEW -> ensureAndLoadLandscapePreview(forceReload = !previewLoaded)
             HelpGuideCatalog.VIEW_BACKUP -> {
@@ -474,6 +564,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 refreshBackupList()
             }
+            HelpGuideCatalog.VIEW_DIAGNOSTICS -> renderPermissionsStatus()
             HelpGuideCatalog.VIEW_MANUAL -> renderManualContent(etManualFilter.text.toString())
         }
 
@@ -567,16 +658,89 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupMediaPresets() {
+        val titles = listOf("-- Webradio / YouTube Preset wählen --") +
+            MediaStreamController.BUILTIN_PRESETS.map { "[${it.category.uppercase(Locale.US)}] ${it.title}" }
+        spMediaPreset.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, titles)
+        spMediaPreset.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val idx = position - 1
+                if (idx in MediaStreamController.BUILTIN_PRESETS.indices) {
+                    etMediaStreamUrl.setText(MediaStreamController.BUILTIN_PRESETS[idx].url)
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+    }
+
+    private fun setupSmartHomeAndAiControls() {
+        spIotProvider.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            SmartHomeDevice.VALID_PROVIDERS,
+        )
+        spIotType.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            SmartHomeDevice.VALID_DEVICE_TYPES,
+        )
+        spAiProvider.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            AiConfig.VALID_PROVIDERS,
+        )
+        spAvatarStyle.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            AiConfig.VALID_AVATAR_STYLES,
+        )
+
+        val creds = appState.smartHomeManager.getCredentials()
+        etTuyaClientId.setText(creds.tuyaClientId)
+        etTuyaSecret.setText(creds.tuyaClientSecret)
+        etEwelinkToken.setText(creds.ewelinkAccessToken)
+        etAlexaToken.setText(creds.alexaDefaultToken)
+
+        val aiCfg = appState.aiManager.getConfig()
+        spAiProvider.setSelection(AiConfig.VALID_PROVIDERS.indexOf(aiCfg.provider).coerceAtLeast(0))
+        spAvatarStyle.setSelection(AiConfig.VALID_AVATAR_STYLES.indexOf(aiCfg.avatarStyle).coerceAtLeast(0))
+        etAiBaseUrl.setText(aiCfg.baseUrl)
+        etAiModel.setText(aiCfg.model)
+        etAiApiKey.setText(aiCfg.apiKey)
+        cbAiTts.isChecked = aiCfg.ttsEnabled
+        cbFloatingAvatar.isChecked = appState.layoutStore.getLayout().floatingAvatarOpen
+    }
+
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun setupPreviewWebView() {
-        wvLandscapePreview.settings.apply {
+        spPreviewMode.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            listOf("Drag&Drop-Editor (/editor)", "Live-Launcher (/ · Swipe & Overlay)"),
+        )
+        spPreviewMode.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (activeTabIndex == HelpGuideCatalog.VIEW_PREVIEW) {
+                    ensureAndLoadLandscapePreview(forceReload = true)
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        configureInteractiveWebView(wvLandscapePreview)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+    private fun configureInteractiveWebView(webView: WebView) {
+        webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             useWideViewPort = true
             loadWithOverviewMode = true
+            mediaPlaybackRequiresUserGesture = false
         }
-        wvLandscapePreview.webViewClient = WebViewClient()
-        wvLandscapePreview.setOnTouchListener { v, event ->
+        webView.webViewClient = WebViewClient()
+        webView.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> v.parent?.requestDisallowInterceptTouchEvent(true)
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.parent?.requestDisallowInterceptTouchEvent(false)
@@ -585,7 +749,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun ensureAndLoadLandscapePreview(forceReload: Boolean) {
+    private fun currentPreviewPath(): String =
+        if (spPreviewMode.selectedItemPosition == 1) "/" else "/editor"
+
+    private fun ensureServerStartedForPreview(): Boolean {
         if (!appState.dashHubServer.isRunning) {
             appState.dashHubServer.title = etDashTitle.text.toString().ifBlank { "Nest Hub DashHub" }
             val port = etDashPort.text.toString().toIntOrNull() ?: 8765
@@ -595,16 +762,114 @@ class MainActivity : AppCompatActivity() {
                 if (etCastUrl.text.isNullOrBlank()) etCastUrl.setText(url)
             } catch (e: Exception) {
                 tvPreviewUrl.text = "Server-Fehler: ${e.message}"
-                return
+                return false
             }
         }
-        val localEditorUrl = "http://127.0.0.1:${appState.dashHubServer.boundPort}/editor"
-        val lanEditorUrl = "${appState.dashHubServer.lanUrl.trimEnd('/')}/editor"
-        tvPreviewUrl.text = "Live-Editor: $lanEditorUrl (Drag & Drop synchronisiert sofort mit dem Nest Hub)"
-        if (forceReload || wvLandscapePreview.url != localEditorUrl) {
-            wvLandscapePreview.loadUrl(localEditorUrl)
+        return true
+    }
+
+    private fun ensureAndLoadLandscapePreview(forceReload: Boolean) {
+        if (!ensureServerStartedForPreview()) return
+        val path = currentPreviewPath()
+        val localUrl = "http://127.0.0.1:${appState.dashHubServer.boundPort}$path"
+        val lanUrl = "${appState.dashHubServer.lanUrl.trimEnd('/')}$path"
+        tvPreviewUrl.text = "Vorschau aktiv: $lanUrl"
+        if (forceReload || wvLandscapePreview.url != localUrl) {
+            wvLandscapePreview.loadUrl(localUrl)
             previewLoaded = true
         }
+    }
+
+    /**
+     * Opens an expandable Fullscreen Landscape Preview Dialog with a prominent Close button (✕)
+     * for direct tile editing, swipe testing, and overlay interaction.
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun showExpandableFullscreenPreviewDialog() {
+        if (!ensureServerStartedForPreview()) return
+        fullscreenPreviewDialog?.dismiss()
+
+        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val density = resources.displayMetrics.density
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(getColor(R.color.bg_dark))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+        }
+
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(getColor(R.color.panel_dark))
+            setPadding((12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
+        }
+
+        val titleTv = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            text = "⛶ DashHub Landscape-Vollbildvorschau (1024×600 Live)"
+            setTextColor(getColor(R.color.accent_blue))
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+
+        val fullWebView = WebView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f,
+            )
+            setBackgroundColor(getColor(R.color.console_bg))
+        }
+        configureInteractiveWebView(fullWebView)
+
+        val modeSwitchBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            var inLauncher = spPreviewMode.selectedItemPosition == 1
+            text = if (inLauncher) "→ Drag&Drop-Editor" else "→ Live-Launcher"
+            textSize = 11f
+            setTextColor(getColor(R.color.text_primary))
+            setOnClickListener {
+                inLauncher = !inLauncher
+                val p = if (inLauncher) "/" else "/editor"
+                text = if (inLauncher) "→ Drag&Drop-Editor" else "→ Live-Launcher"
+                fullWebView.loadUrl("http://127.0.0.1:${appState.dashHubServer.boundPort}$p")
+            }
+        }
+
+        val closeBtn = MaterialButton(this).apply {
+            text = "✕ Schließen"
+            textSize = 12f
+            setBackgroundColor(getColor(R.color.status_err))
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                (38 * density).toInt(),
+            ).apply { marginStart = (8 * density).toInt() }
+            setOnClickListener {
+                fullWebView.destroy()
+                dialog.dismiss()
+                ensureAndLoadLandscapePreview(forceReload = true)
+            }
+        }
+
+        topBar.addView(titleTv)
+        topBar.addView(modeSwitchBtn)
+        topBar.addView(closeBtn)
+        root.addView(topBar)
+        root.addView(fullWebView)
+
+        dialog.setContentView(root)
+        dialog.setOnCancelListener {
+            runCatching { fullWebView.destroy() }
+            ensureAndLoadLandscapePreview(forceReload = true)
+        }
+        fullWebView.loadUrl("http://127.0.0.1:${appState.dashHubServer.boundPort}${currentPreviewPath()}")
+        fullscreenPreviewDialog = dialog
+        dialog.show()
     }
 
     private fun setupBackupControls() {
@@ -640,6 +905,13 @@ class MainActivity : AppCompatActivity() {
             android.R.layout.simple_spinner_dropdown_item,
             DashboardLayoutConfig.VALID_DENSITY_MODES,
         )
+        editorPageAdapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            mutableListOf("Hauptseite"),
+        )
+        spEditorPage.adapter = editorPageAdapter
+
         spWidgetType.adapter = ArrayAdapter(
             this,
             android.R.layout.simple_spinner_dropdown_item,
@@ -648,12 +920,27 @@ class MainActivity : AppCompatActivity() {
         spWidgetSpan.adapter = ArrayAdapter(
             this,
             android.R.layout.simple_spinner_dropdown_item,
-            listOf("Breite 1", "Breite 2", "Breite 3"),
+            listOf("Breite 1", "Breite 2", "Breite 3", "Breite 4"),
+        )
+        spWidgetShape.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            DashboardWidget.VALID_SHAPES,
+        )
+        spWidgetBorder.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            DashboardWidget.VALID_BORDERS,
         )
         spWidgetColor.adapter = ArrayAdapter(
             this,
             android.R.layout.simple_spinner_dropdown_item,
             accentColors.map { it.second },
+        )
+        spWidgetActionType.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            DashboardWidget.VALID_UNIVERSAL_ACTIONS,
         )
         widgetScriptAdapter = ArrayAdapter(
             this,
@@ -661,6 +948,12 @@ class MainActivity : AppCompatActivity() {
             mutableListOf("(kein Skript)"),
         )
         spWidgetScript.adapter = widgetScriptAdapter
+        widgetIotAdapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            mutableListOf("(kein IoT-Gerät)"),
+        )
+        spWidgetIotTarget.adapter = widgetIotAdapter
     }
 
     private fun setupScriptSpinners() {
@@ -683,12 +976,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
-        // 3-Bar Hamburger Menu Icon: toggles left sidebar in Landscape or opens Drawer in Portrait
+        // 3-Bar Hamburger Menu Icon
         btnMenuDrawer.setOnClickListener {
             val rail = svLandscapeNavRail
             if (rail != null) {
                 landscapeRailVisible = rail.visibility != View.VISIBLE
                 rail.visibility = if (landscapeRailVisible) View.VISIBLE else View.GONE
+                savePreferences()
             } else {
                 if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
                     drawerLayout.closeDrawer(GravityCompat.START)
@@ -698,7 +992,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Per-view Context Help Toggle + Context Box buttons
+        // Context Help Toggle
         btnToggleHelp.setOnClickListener {
             showContextHelp = !showContextHelp
             updateContextHelpUi()
@@ -713,7 +1007,6 @@ class MainActivity : AppCompatActivity() {
             selectView(HelpGuideCatalog.VIEW_MANUAL)
         }
 
-        // Live search filter inside the User Manual view
         etManualFilter.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -732,7 +1025,48 @@ class MainActivity : AppCompatActivity() {
             appState.logStore.log("debug.log geleert.", "INFO", "GUI")
         }
 
-        // Visual Preview listeners
+        // Web-Player & Media Stream URL Controls
+        findViewById<MaterialButton>(R.id.btnMediaOpenMini).setOnClickListener {
+            val streamUrl = etMediaStreamUrl.text.toString().trim()
+            if (streamUrl.isEmpty()) {
+                Toast.makeText(this, "Bitte zuerst ein Preset wählen oder eine Stream-URL eingeben.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            ensureServerStartedForPreview()
+            runCatching {
+                val st = appState.mediaController.playStream(streamUrl, openMiniPlayer = true)
+                Toast.makeText(this, "Mini-Player aktiv: ${st.title}", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(this, "Stream-Fehler: ${it.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+
+        findViewById<MaterialButton>(R.id.btnMediaDirectCast).setOnClickListener {
+            val streamUrl = etMediaStreamUrl.text.toString().trim()
+            if (streamUrl.isEmpty()) {
+                Toast.makeText(this, "Bitte Stream-URL eingeben.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            appState.bgExecutor.execute {
+                runCatching {
+                    appState.castClient.castMediaStream(streamUrl)
+                }.onFailure {
+                    appState.logStore.log("Direkt-Cast Fehler: ${it.message}", "ERROR", "CAST")
+                }
+            }
+        }
+
+        findViewById<MaterialButton>(R.id.btnMediaStop).setOnClickListener {
+            appState.mediaController.stopStream(closeMini = true)
+            if (appState.castClient.isConnected) {
+                appState.bgExecutor.execute { runCatching { appState.castClient.stopActiveApp() } }
+            }
+        }
+
+        // Visual Preview & Expandable Fullscreen Modal
+        findViewById<MaterialButton>(R.id.btnPreviewExpand).setOnClickListener {
+            showExpandableFullscreenPreviewDialog()
+        }
         findViewById<MaterialButton>(R.id.btnPreviewReload).setOnClickListener {
             ensureAndLoadLandscapePreview(forceReload = true)
         }
@@ -749,10 +1083,88 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Smart-Home & Local AI listeners
+        findViewById<MaterialButton>(R.id.btnScanIot).setOnClickListener {
+            Toast.makeText(this, "Suche LAN-Geräte (SSDP + Tuya UDP)...", Toast.LENGTH_SHORT).show()
+            appState.bgExecutor.execute {
+                val found = appState.smartHomeManager.discoverLanDevices()
+                runOnUiThread {
+                    Toast.makeText(this, "${found.size} neue(s) LAN-Gerät(e) erkannt", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        findViewById<MaterialButton>(R.id.btnSaveIotDevice).setOnClickListener {
+            val saved = saveIotDeviceFromForm()
+            Toast.makeText(this, "Smart-Home Gerät '${saved.name}' gespeichert", Toast.LENGTH_SHORT).show()
+        }
+
+        findViewById<MaterialButton>(R.id.btnAddIotTile).setOnClickListener {
+            val saved = saveIotDeviceFromForm()
+            addIotWidgetToDashboard(saved)
+        }
+
+        findViewById<MaterialButton>(R.id.btnSaveIotCreds).setOnClickListener {
+            val cur = appState.smartHomeManager.getCredentials()
+            appState.smartHomeManager.saveCredentials(
+                cur.copy(
+                    tuyaClientId = etTuyaClientId.text.toString().trim(),
+                    tuyaClientSecret = etTuyaSecret.text.toString().trim(),
+                    ewelinkAccessToken = etEwelinkToken.text.toString().trim(),
+                    alexaDefaultToken = etAlexaToken.text.toString().trim(),
+                ),
+            )
+            Toast.makeText(this, "Smart-Home API-Zugangsdaten gespeichert", Toast.LENGTH_SHORT).show()
+        }
+
+        findViewById<MaterialButton>(R.id.btnSaveAiConfig).setOnClickListener {
+            saveAiConfigFromForm()
+            Toast.makeText(this, "KI- & 3D-Avatar-Konfiguration gespeichert", Toast.LENGTH_SHORT).show()
+        }
+
+        findViewById<MaterialButton>(R.id.btnAddAvatarTile).setOnClickListener {
+            saveAiConfigFromForm()
+            val cfg = appState.layoutStore.getLayout()
+            appState.layoutStore.addWidget(
+                DashboardWidget(
+                    id = "w-${UUID.randomUUID().toString().take(8)}",
+                    type = "ai_avatar",
+                    title = appState.aiManager.getConfig().avatarName,
+                    subtitle = "3D-Avatar Live-Assistent",
+                    accentColor = "#A371F7",
+                    colSpan = 2,
+                    rowSpan = 1,
+                    page = cfg.activePage,
+                    shape = "rounded",
+                    borderStyle = "glow",
+                    icon = "🤖",
+                ),
+            )
+            Toast.makeText(this, "3D-Avatar-Kachel zum Dashboard hinzugefügt", Toast.LENGTH_SHORT).show()
+        }
+
+        findViewById<MaterialButton>(R.id.btnSendAiTest).setOnClickListener {
+            saveAiConfigFromForm()
+            val prompt = etAiTestPrompt.text.toString().trim()
+            if (prompt.isEmpty()) return@setOnClickListener
+            tvAiLastReply.text = "Sende an lokale KI..."
+            appState.bgExecutor.execute {
+                val st = appState.aiManager.sendPrompt(prompt)
+                runOnUiThread {
+                    tvAiLastReply.text = "[${st.status.uppercase(Locale.US)}] ${st.lastAssistantReply}"
+                }
+            }
+        }
+
         // WLAN Backup listeners
         btnStartBackup.setOnClickListener { onStartBackup() }
         findViewById<MaterialButton>(R.id.btnCancelBackup).setOnClickListener {
             appState.backupManager.cancel()
+        }
+
+        // Permissions button
+        findViewById<MaterialButton>(R.id.btnGrantInstallPerm).setOnClickListener {
+            PermissionHelper.openInstallUnknownAppsSettings(this)
         }
 
         // Software-Modus (Cast & DashHub)
@@ -765,7 +1177,6 @@ class MainActivity : AppCompatActivity() {
                     etBackupHost.setText(dev.host)
                 }
             }
-
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
 
@@ -902,7 +1313,7 @@ class MainActivity : AppCompatActivity() {
             appState.castClient.stopKeepAlive()
         }
 
-        // Responsive Editor listeners
+        // Responsive & Multi-Page Editor listeners
         spPortraitColumns.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (suppressResponsiveSpinnerCallbacks) return
@@ -911,7 +1322,6 @@ class MainActivity : AppCompatActivity() {
                     appState.layoutStore.setPortraitColumns(cols)
                 }
             }
-
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
 
@@ -923,7 +1333,6 @@ class MainActivity : AppCompatActivity() {
                     appState.layoutStore.setLandscapeColumns(cols)
                 }
             }
-
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
 
@@ -935,7 +1344,6 @@ class MainActivity : AppCompatActivity() {
                     appState.layoutStore.setOrientationMode(mode)
                 }
             }
-
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
 
@@ -947,13 +1355,81 @@ class MainActivity : AppCompatActivity() {
                     appState.layoutStore.setDensityMode(density)
                 }
             }
-
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        spEditorPage.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (suppressResponsiveSpinnerCallbacks) return
+                if (appState.layoutStore.getLayout().activePage != position) {
+                    appState.layoutStore.setActivePage(position)
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        findViewById<MaterialButton>(R.id.btnAddPage).setOnClickListener {
+            val name = etNewPageName.text.toString().trim()
+            val next = appState.layoutStore.addPage(name)
+            etNewPageName.setText("")
+            appState.layoutStore.setActivePage(next.pages.lastIndex)
+        }
+
+        // Multi-Select Batch Toolbar listeners
+        cbSelectAllWidgets.setOnClickListener {
+            val all = appState.layoutStore.getLayout().widgets.map { it.id }
+            if (cbSelectAllWidgets.isChecked) {
+                selectedWidgetIds.addAll(all)
+            } else {
+                selectedWidgetIds.clear()
+            }
+            renderEditorWidgetList(appState.layoutStore.getLayout())
+        }
+
+        findViewById<MaterialButton>(R.id.btnBatchApplyStyle).setOnClickListener {
+            if (selectedWidgetIds.isEmpty()) {
+                Toast.makeText(this, "Bitte zuerst Kacheln per Checkbox markieren.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val shape = DashboardWidget.VALID_SHAPES.getOrElse(spWidgetShape.selectedItemPosition) { "rounded" }
+            val border = DashboardWidget.VALID_BORDERS.getOrElse(spWidgetBorder.selectedItemPosition) { "solid" }
+            val color = accentColors.getOrElse(spWidgetColor.selectedItemPosition) { accentColors.first() }.first
+            appState.layoutStore.batchStyleWidgets(
+                ids = selectedWidgetIds.toSet(),
+                shape = shape,
+                borderStyle = border,
+                accentColor = color,
+            )
+            Toast.makeText(this, "Form/Stil auf ${selectedWidgetIds.size} Kachel(n) angewendet", Toast.LENGTH_SHORT).show()
+        }
+
+        findViewById<MaterialButton>(R.id.btnBatchMovePage).setOnClickListener {
+            if (selectedWidgetIds.isEmpty()) {
+                Toast.makeText(this, "Bitte zuerst Kacheln per Checkbox markieren.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val targetPage = spEditorPage.selectedItemPosition.coerceAtLeast(0)
+            appState.layoutStore.batchStyleWidgets(ids = selectedWidgetIds.toSet(), page = targetPage)
+            Toast.makeText(this, "${selectedWidgetIds.size} Kachel(n) auf Seite ${targetPage + 1} verschoben", Toast.LENGTH_SHORT).show()
+        }
+
+        findViewById<MaterialButton>(R.id.btnBatchDelete).setOnClickListener {
+            if (selectedWidgetIds.isEmpty()) {
+                Toast.makeText(this, "Keine Kacheln ausgewählt.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val count = selectedWidgetIds.size
+            appState.layoutStore.batchDeleteWidgets(selectedWidgetIds.toSet())
+            selectedWidgetIds.clear()
+            cbSelectAllWidgets.isChecked = false
+            Toast.makeText(this, "$count Kachel(n) gelöscht", Toast.LENGTH_SHORT).show()
         }
 
         findViewById<MaterialButton>(R.id.btnResetLayout).setOnClickListener {
             editingWidgetId = null
-            tvWidgetFormTitle.text = "Kachel konfigurieren / neu anlegen"
+            selectedWidgetIds.clear()
+            cbSelectAllWidgets.isChecked = false
+            tvWidgetFormTitle.text = "Kachel / Universal-Button konfigurieren"
             appState.layoutStore.resetToDefault()
         }
 
@@ -961,7 +1437,7 @@ class MainActivity : AppCompatActivity() {
             val w = readWidgetFromForm(newId = true)
             appState.layoutStore.addWidget(w)
             editingWidgetId = null
-            tvWidgetFormTitle.text = "Kachel konfigurieren / neu anlegen"
+            tvWidgetFormTitle.text = "Kachel / Universal-Button konfigurieren"
             Toast.makeText(this, "Kachel '${w.title}' hinzugefügt", Toast.LENGTH_SHORT).show()
         }
 
@@ -974,7 +1450,7 @@ class MainActivity : AppCompatActivity() {
             val updated = readWidgetFromForm(newId = false).copy(id = id)
             appState.layoutStore.updateWidget(updated)
             editingWidgetId = null
-            tvWidgetFormTitle.text = "Kachel konfigurieren / neu anlegen"
+            tvWidgetFormTitle.text = "Kachel / Universal-Button konfigurieren"
             Toast.makeText(this, "Kachel '${updated.title}' gespeichert", Toast.LENGTH_SHORT).show()
         }
 
@@ -986,7 +1462,6 @@ class MainActivity : AppCompatActivity() {
                     loadScriptIntoForm(list[position])
                 }
             }
-
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
 
@@ -1028,6 +1503,7 @@ class MainActivity : AppCompatActivity() {
 
         // Diagnostics listener
         findViewById<MaterialButton>(R.id.btnRunDiagnostics).setOnClickListener {
+            renderPermissionsStatus()
             val host = etHost.text.toString().trim().ifEmpty { null }
             val port = etPort.text.toString().toIntOrNull() ?: 8009
             tvDiagResult.text = "Diagnose läuft..."
@@ -1040,6 +1516,175 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             }
+        }
+    }
+
+    // ---- Smart Home & AI Helpers --------------------------------------------
+
+    private fun saveIotDeviceFromForm(): SmartHomeDevice {
+        val provider = SmartHomeDevice.VALID_PROVIDERS.getOrElse(spIotProvider.selectedItemPosition) { "ewelink_diy" }
+        val devType = SmartHomeDevice.VALID_DEVICE_TYPES.getOrElse(spIotType.selectedItemPosition) { "switch" }
+        val existing = editingIotId?.let { appState.smartHomeManager.getDevice(it) }
+        val draft = SmartHomeDevice(
+            id = existing?.id ?: "iot-${UUID.randomUUID().toString().take(8)}",
+            name = etIotName.text.toString().trim().ifEmpty { "Smart-Home Gerät" },
+            provider = provider,
+            deviceType = devType,
+            host = etIotHost.text.toString().trim(),
+            remoteDeviceId = etIotRemoteId.text.toString().trim(),
+            endpointUrl = etIotEndpointUrl.text.toString().trim(),
+            powerOn = existing?.powerOn ?: false,
+            brightness = existing?.brightness ?: 100,
+            targetTemp = existing?.targetTemp ?: 21.0,
+            currentTemp = existing?.currentTemp ?: 20.5,
+        )
+        val saved = appState.smartHomeManager.saveDevice(draft)
+        editingIotId = saved.id
+        return saved
+    }
+
+    private fun addIotWidgetToDashboard(dev: SmartHomeDevice) {
+        val cfg = appState.layoutStore.getLayout()
+        val icon = when (dev.deviceType) {
+            "dimmer" -> "💡"
+            "thermostat" -> "🌡️"
+            "routine" -> "🗣️"
+            "sensor" -> "📟"
+            else -> "🔌"
+        }
+        appState.layoutStore.addWidget(
+            DashboardWidget(
+                id = "w-${UUID.randomUUID().toString().take(8)}",
+                type = "iot_device",
+                title = dev.name,
+                subtitle = "${dev.provider} · ${dev.deviceType}",
+                accentColor = "#3FB950",
+                colSpan = 1,
+                rowSpan = 1,
+                page = cfg.activePage,
+                shape = "rounded",
+                borderStyle = "glass",
+                icon = icon,
+                targetId = dev.id,
+            ),
+        )
+        Toast.makeText(this, "Kachel '${dev.name}' zum Launcher hinzugefügt", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun renderIotDevices(list: List<SmartHomeDevice>) {
+        widgetIotAdapter.clear()
+        widgetIotAdapter.add("(kein IoT-Gerät)")
+        list.forEach { widgetIotAdapter.add("${it.name} [${it.provider}]") }
+        widgetIotAdapter.notifyDataSetChanged()
+
+        llIotDeviceList.removeAllViews()
+        val density = resources.displayMetrics.density
+        val pad = (8 * density).toInt()
+
+        if (list.isEmpty()) {
+            llIotDeviceList.addView(
+                TextView(this).apply {
+                    text = "Noch keine Smart-Home Geräte — nutze '🔍 LAN-Scan' oder füge unten Tuya / eWeLink / Alexa Geräte hinzu."
+                    setTextColor(getColor(R.color.text_muted))
+                    textSize = 11f
+                },
+            )
+            return
+        }
+
+        list.forEach { dev ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(getColor(R.color.surface_dark))
+                setPadding(pad, pad, pad, pad)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = (5 * density).toInt() }
+            }
+
+            val tv = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                val stateStr = if (dev.powerOn) "🟢 AN" else "⚪ AUS"
+                text = "$stateStr · ${dev.name}\n[${dev.provider} / ${dev.deviceType}] ${dev.lastStatusText}"
+                setTextColor(getColor(R.color.text_primary))
+                textSize = 11.5f
+            }
+            row.addView(tv)
+
+            fun iotBtn(txt: String, colorRes: Int, onClick: () -> Unit) =
+                MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    text = txt
+                    textSize = 10.5f
+                    minWidth = 0
+                    minimumWidth = 0
+                    insetTop = 0
+                    insetBottom = 0
+                    setPadding((7 * density).toInt(), (3 * density).toInt(), (7 * density).toInt(), (3 * density).toInt())
+                    setTextColor(getColor(colorRes))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        (32 * density).toInt(),
+                    ).apply { marginStart = (4 * density).toInt() }
+                    setOnClickListener { onClick() }
+                }
+
+            val actName = if (dev.deviceType == "routine") "trigger" else "toggle"
+            row.addView(iotBtn(if (dev.deviceType == "routine") "▶" else "⏻", R.color.status_ok) {
+                appState.bgExecutor.execute {
+                    runCatching { appState.smartHomeManager.executeAction(dev.id, actName) }
+                        .onFailure { appState.logStore.log("IoT Fehler: ${it.message}", "ERROR", "IOT") }
+                }
+            })
+            row.addView(iotBtn("+Kachel", R.color.accent_blue) { addIotWidgetToDashboard(dev) })
+            row.addView(iotBtn("✎", R.color.text_primary) {
+                editingIotId = dev.id
+                etIotName.setText(dev.name)
+                spIotProvider.setSelection(SmartHomeDevice.VALID_PROVIDERS.indexOf(dev.provider).coerceAtLeast(0))
+                spIotType.setSelection(SmartHomeDevice.VALID_DEVICE_TYPES.indexOf(dev.deviceType).coerceAtLeast(0))
+                etIotHost.setText(dev.host)
+                etIotRemoteId.setText(dev.remoteDeviceId)
+                etIotEndpointUrl.setText(dev.endpointUrl)
+            })
+            row.addView(iotBtn("✕", R.color.status_err) {
+                if (editingIotId == dev.id) editingIotId = null
+                appState.smartHomeManager.deleteDevice(dev.id)
+            })
+            llIotDeviceList.addView(row)
+        }
+    }
+
+    private fun saveAiConfigFromForm() {
+        val cur = appState.aiManager.getConfig()
+        val provider = AiConfig.VALID_PROVIDERS.getOrElse(spAiProvider.selectedItemPosition) { "ollama" }
+        val style = AiConfig.VALID_AVATAR_STYLES.getOrElse(spAvatarStyle.selectedItemPosition) { "holo_core" }
+        appState.aiManager.saveConfig(
+            cur.copy(
+                provider = provider,
+                avatarStyle = style,
+                baseUrl = etAiBaseUrl.text.toString().trim().ifEmpty { "http://127.0.0.1:11434" },
+                model = etAiModel.text.toString().trim().ifEmpty { "llama3.2" },
+                apiKey = etAiApiKey.text.toString().trim(),
+                ttsEnabled = cbAiTts.isChecked,
+            ),
+        )
+        appState.layoutStore.setVisualEffects(floatingAvatarOpen = cbFloatingAvatar.isChecked)
+    }
+
+    private fun renderPermissionsStatus() {
+        val perms = PermissionHelper.inspectPermissions(this)
+        llPermissionsList.removeAllViews()
+        val density = resources.displayMetrics.density
+        perms.forEach { item ->
+            val tv = TextView(this).apply {
+                val icon = if (item.granted) "✓" else "⚠"
+                text = "$icon ${item.label}: ${item.detail}"
+                setTextColor(getColor(if (item.granted) R.color.status_ok else R.color.status_warn))
+                textSize = 12f
+                setPadding(0, (3 * density).toInt(), 0, (3 * density).toInt())
+            }
+            llPermissionsList.addView(tv)
         }
     }
 
@@ -1182,12 +1827,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---- Editor Helpers -----------------------------------------------------
+    // ---- Editor & Multi-Select Helpers --------------------------------------
 
     private fun renderEditorWidgetList(cfg: DashboardLayoutConfig) {
         val profile = currentResponsiveProfile(cfg)
         tvLayoutRev.text = "Rev ${cfg.revision} · ${cfg.widgets.size} Kacheln"
-        tvResponsiveStatus.text = profile.summaryLabel()
+        tvResponsiveStatus.text = "${profile.summaryLabel()} · Seite ${cfg.activePage + 1}/${cfg.pages.size}"
         tvSubtitle.text = profile.summaryLabel()
 
         suppressResponsiveSpinnerCallbacks = true
@@ -1199,14 +1844,22 @@ class MainActivity : AppCompatActivity() {
         spDensityMode.setSelection(
             DashboardLayoutConfig.VALID_DENSITY_MODES.indexOf(cfg.densityMode).coerceAtLeast(0),
         )
+        editorPageAdapter.clear()
+        cfg.pages.forEachIndexed { i, pName -> editorPageAdapter.add("${i + 1}. $pName") }
+        editorPageAdapter.notifyDataSetChanged()
+        spEditorPage.setSelection(cfg.activePage.coerceIn(0, (cfg.pages.size - 1).coerceAtLeast(0)))
         suppressResponsiveSpinnerCallbacks = false
+
+        // Clean stale selection IDs
+        val validIds = cfg.widgets.map { it.id }.toSet()
+        selectedWidgetIds.retainAll(validIds)
 
         llWidgetList.removeAllViews()
         val density = resources.displayMetrics.density
-        val pad = ((profile.cardPaddingDp * 0.6f).toInt().coerceAtLeast(6) * density).toInt()
-        val gap = ((profile.gridGapDp * 0.5f).toInt().coerceAtLeast(4) * density).toInt()
+        val pad = ((profile.cardPaddingDp * 0.55f).toInt().coerceAtLeast(6) * density).toInt()
+        val gap = ((profile.gridGapDp * 0.45f).toInt().coerceAtLeast(4) * density).toInt()
 
-        cfg.widgets.forEachIndexed { idx, widget ->
+        cfg.widgets.forEach { widget ->
             val clampedSpan = profile.clampColSpan(widget.colSpan)
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1218,6 +1871,15 @@ class MainActivity : AppCompatActivity() {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                 ).apply { bottomMargin = gap }
             }
+
+            // Multi-select checkbox
+            val cb = CheckBox(this).apply {
+                isChecked = widget.id in selectedWidgetIds
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) selectedWidgetIds.add(widget.id) else selectedWidgetIds.remove(widget.id)
+                }
+            }
+            row.addView(cb)
 
             val colorStrip = View(this).apply {
                 layoutParams = LinearLayout.LayoutParams((4 * density).toInt(), (32 * density).toInt()).apply {
@@ -1231,26 +1893,26 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 val statusTag = if (widget.enabled) "" else " [AUS]"
                 val sizeTag = "${clampedSpan}×${widget.rowSpan}"
-                text = "${idx + 1}. ${widget.title}$statusTag\n[${widget.type}] · Größe $sizeTag"
+                text = "${widget.resolvedIcon()} ${widget.title}$statusTag\n[${widget.type} · ${widget.shape} · S${widget.page + 1}] $sizeTag"
                 setTextColor(getColor(if (widget.enabled) R.color.text_primary else R.color.text_muted))
-                textSize = 12f
+                textSize = 11.5f
             }
             row.addView(label)
 
             fun smallBtn(symbol: String, tint: Int, onClick: () -> Unit): MaterialButton =
                 MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                     text = symbol
-                    textSize = 12f
+                    textSize = 11.5f
                     minWidth = 0
                     minimumWidth = 0
                     insetTop = 0
                     insetBottom = 0
-                    setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
+                    setPadding((7 * density).toInt(), (3 * density).toInt(), (7 * density).toInt(), (3 * density).toInt())
                     setTextColor(tint)
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
-                        (34 * density).toInt(),
-                    ).apply { marginStart = (4 * density).toInt() }
+                        (32 * density).toInt(),
+                    ).apply { marginStart = (3 * density).toInt() }
                     setOnClickListener { onClick() }
                 }
 
@@ -1259,6 +1921,7 @@ class MainActivity : AppCompatActivity() {
             row.addView(smallBtn("✎", getColor(R.color.accent_blue)) { loadWidgetIntoForm(widget) })
             row.addView(smallBtn("✕", getColor(R.color.status_err)) {
                 if (editingWidgetId == widget.id) editingWidgetId = null
+                selectedWidgetIds.remove(widget.id)
                 appState.layoutStore.removeWidget(widget.id)
             })
 
@@ -1268,10 +1931,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadWidgetIntoForm(widget: DashboardWidget) {
         editingWidgetId = widget.id
-        tvWidgetFormTitle.text = "Bearbeite Kachel: ${widget.title} (${widget.id})"
-        val typeIdx = DashboardWidget.VALID_TYPES.indexOf(widget.type).coerceAtLeast(0)
-        spWidgetType.setSelection(typeIdx)
-        spWidgetSpan.setSelection((widget.colSpan - 1).coerceIn(0, 2))
+        tvWidgetFormTitle.text = "Bearbeite: ${widget.title} (${widget.id})"
+        spWidgetType.setSelection(DashboardWidget.VALID_TYPES.indexOf(widget.type).coerceAtLeast(0))
+        spWidgetSpan.setSelection((widget.colSpan - 1).coerceIn(0, 3))
+        spWidgetShape.setSelection(DashboardWidget.VALID_SHAPES.indexOf(widget.shape).coerceAtLeast(0))
+        spWidgetBorder.setSelection(DashboardWidget.VALID_BORDERS.indexOf(widget.borderStyle).coerceAtLeast(0))
+        etWidgetIcon.setText(widget.icon)
+        seekWidgetOpacity.progress = (widget.opacity * 100).toInt().coerceIn(35, 100)
         etWidgetTitle.setText(widget.title)
         etWidgetSubtitle.setText(widget.subtitle)
         val colorIdx = accentColors.indexOfFirst { it.first.equals(widget.accentColor, ignoreCase = true) }.coerceAtLeast(0)
@@ -1279,18 +1945,38 @@ class MainActivity : AppCompatActivity() {
         cbWidgetEnabled.isChecked = widget.enabled
         etWidgetUrl.setText(widget.url)
 
+        spWidgetActionType.setSelection(
+            DashboardWidget.VALID_UNIVERSAL_ACTIONS.indexOf(widget.actionType).coerceAtLeast(0),
+        )
         val scripts = appState.scriptManager.listScripts()
         val scriptIdx = scripts.indexOfFirst { it.id == widget.scriptId }
         spWidgetScript.setSelection(if (scriptIdx >= 0) scriptIdx + 1 else 0)
+
+        val iots = appState.smartHomeManager.listDevices()
+        val iotIdx = iots.indexOfFirst { it.id == widget.targetId }
+        spWidgetIotTarget.setSelection(if (iotIdx >= 0) iotIdx + 1 else 0)
+        etWidgetActionPayload.setText(widget.actionPayload)
     }
 
     private fun readWidgetFromForm(newId: Boolean): DashboardWidget {
         val type = DashboardWidget.VALID_TYPES.getOrElse(spWidgetType.selectedItemPosition) { "note" }
-        val span = (spWidgetSpan.selectedItemPosition + 1).coerceIn(1, 3)
+        val span = (spWidgetSpan.selectedItemPosition + 1).coerceIn(1, 4)
+        val shape = DashboardWidget.VALID_SHAPES.getOrElse(spWidgetShape.selectedItemPosition) { "rounded" }
+        val border = DashboardWidget.VALID_BORDERS.getOrElse(spWidgetBorder.selectedItemPosition) { "solid" }
+        val opacity = (seekWidgetOpacity.progress.coerceIn(35, 100)) / 100.0
         val color = accentColors.getOrElse(spWidgetColor.selectedItemPosition) { accentColors.first() }.first
+        val actionType = DashboardWidget.VALID_UNIVERSAL_ACTIONS.getOrElse(spWidgetActionType.selectedItemPosition) { "script" }
+
         val scripts = appState.scriptManager.listScripts()
         val scriptPos = spWidgetScript.selectedItemPosition - 1
         val linkedScriptId = if (scriptPos in scripts.indices) scripts[scriptPos].id else ""
+
+        val iots = appState.smartHomeManager.listDevices()
+        val iotPos = spWidgetIotTarget.selectedItemPosition - 1
+        val linkedIotId = if (iotPos in iots.indices) iots[iotPos].id else ""
+
+        val existing = editingWidgetId?.let { id -> appState.layoutStore.getLayout().widgets.firstOrNull { it.id == id } }
+        val activePage = spEditorPage.selectedItemPosition.coerceAtLeast(0)
 
         return DashboardWidget(
             id = if (newId) "w-${UUID.randomUUID().toString().take(8)}" else (editingWidgetId ?: ""),
@@ -1299,10 +1985,18 @@ class MainActivity : AppCompatActivity() {
             subtitle = etWidgetSubtitle.text.toString().trim(),
             accentColor = color,
             colSpan = span,
-            rowSpan = 1,
+            rowSpan = if (newId) 1 else (existing?.rowSpan ?: 1),
             url = etWidgetUrl.text.toString().trim(),
             scriptId = linkedScriptId,
             enabled = cbWidgetEnabled.isChecked,
+            page = if (newId) activePage else (existing?.page ?: activePage),
+            shape = shape,
+            borderStyle = border,
+            opacity = opacity,
+            icon = etWidgetIcon.text.toString().trim(),
+            targetId = linkedIotId,
+            actionType = actionType,
+            actionPayload = etWidgetActionPayload.text.toString().trim(),
         )
     }
 
@@ -1422,6 +2116,7 @@ class MainActivity : AppCompatActivity() {
         etDashPort.setText(prefs.getInt("dash_port", 8765).toString())
         etDashIframe.setText(prefs.getString("dash_iframe", ""))
         etCastUrl.setText(prefs.getString("cast_url", appState.dashHubServer.lanUrl))
+        etMediaStreamUrl.setText(prefs.getString("media_stream_url", ""))
         cbKeepAlive.isChecked = prefs.getBoolean("keep_alive", true)
         etKeepAliveSec.setText(prefs.getInt("keep_alive_sec", 480).toString())
         cbAutoUpdate.isChecked = prefs.getBoolean("auto_update", true)
@@ -1440,6 +2135,7 @@ class MainActivity : AppCompatActivity() {
             .putInt("dash_port", etDashPort.text.toString().toIntOrNull() ?: 8765)
             .putString("dash_iframe", etDashIframe.text.toString().trim())
             .putString("cast_url", etCastUrl.text.toString().trim())
+            .putString("media_stream_url", etMediaStreamUrl.text.toString().trim())
             .putBoolean("keep_alive", cbKeepAlive.isChecked)
             .putInt("keep_alive_sec", etKeepAliveSec.text.toString().toIntOrNull() ?: 480)
             .putBoolean("auto_update", cbAutoUpdate.isChecked)
@@ -1449,12 +2145,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        fullscreenPreviewDialog?.dismiss()
+        fullscreenPreviewDialog = null
         savePreferences()
         val profile = currentResponsiveProfile(appState.layoutStore.getLayout())
         appState.layoutStore.saveUiViewState(profile.orientation, activeTabIndex)
         appState.logStore.removeListener(logListener)
         appState.layoutStore.removeListener(layoutListener)
         appState.scriptManager.removeListener(scriptsListener)
+        appState.smartHomeManager.removeListener(iotListener)
         appState.uiCallbacks = null
 
         if (!isChangingConfigurations && isFinishing) {
@@ -1470,6 +2169,7 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_ACTIVE_TAB = "active_tab"
         private const val KEY_EDIT_WIDGET_ID = "edit_widget_id"
         private const val KEY_EDIT_SCRIPT_ID = "edit_script_id"
+        private const val KEY_EDIT_IOT_ID = "edit_iot_id"
         private const val KEY_SCROLL_Y = "scroll_y"
         private const val KEY_SHOW_HELP = "show_help"
         private const val KEY_RAIL_VISIBLE = "rail_visible"

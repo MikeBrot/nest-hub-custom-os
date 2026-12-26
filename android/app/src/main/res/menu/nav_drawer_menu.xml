@@ -3,27 +3,30 @@
     <group android:checkableBehavior="single">
         <item
             android:id="@+id/nav_software"
-            android:title="1. Software-Modus (Cast)" />
+            android:title="1. Launcher &amp; Web-Player" />
         <item
             android:id="@+id/nav_preview"
             android:title="2. Landscape-Preview" />
         <item
             android:id="@+id/nav_editor"
-            android:title="3. Layout-Editor" />
+            android:title="3. Kachel- &amp; Seiten-Editor" />
+        <item
+            android:id="@+id/nav_smarthome_ai"
+            android:title="4. Smart Home &amp; KI" />
         <item
             android:id="@+id/nav_backup"
-            android:title="4. WLAN-OS-Backup" />
+            android:title="5. WLAN-OS-Backup" />
         <item
             android:id="@+id/nav_scripts"
-            android:title="5. Skripte &amp; Makros" />
+            android:title="6. Skripte &amp; Makros" />
         <item
             android:id="@+id/nav_diagnostics"
-            android:title="6. Diagnose" />
+            android:title="7. Diagnose &amp; Rechte" />
         <item
             android:id="@+id/nav_update"
-            android:title="7. GitHub-Update" />
+            android:title="8. Update-Center" />
         <item
             android:id="@+id/nav_manual"
-            android:title="8. Benutzerhandbuch" />
+            android:title="9. Benutzerhandbuch" />
     </group>
 </menu>

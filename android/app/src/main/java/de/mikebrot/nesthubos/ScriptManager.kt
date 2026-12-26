@@ -78,6 +78,10 @@ interface ScriptRuntimeBridge {
     fun setMuted(muted: Boolean)
     fun stopCastApp()
     fun addDashboardNote(title: String, body: String)
+    fun playMediaStream(url: String) {}
+    fun stopMediaStream() {}
+    fun triggerIotDevice(deviceId: String, action: String) {}
+    fun askLocalAi(prompt: String): String = ""
 }
 
 /**
@@ -319,6 +323,28 @@ class ScriptManager(
                         val line = "HTTP_POST $urlStr -> HTTP $code"
                         output.add(line)
                         logger.log("[MACRO] $line", if (code in 200..299) "INFO" else "WARN", "SCRIPT")
+                    }
+                    "MEDIA_PLAY" -> {
+                        require(arg.isNotEmpty()) { "MEDIA_PLAY benötigt eine Stream-/YouTube-URL" }
+                        runtimeBridge.playMediaStream(arg)
+                        output.add("Media-Player gestartet: $arg")
+                    }
+                    "MEDIA_STOP" -> {
+                        runtimeBridge.stopMediaStream()
+                        output.add("Media-Player gestoppt")
+                    }
+                    "IOT_ACTION" -> {
+                        val parts = arg.split(Regex("\\s+")).filter { it.isNotBlank() }
+                        val devId = parts.getOrNull(0)
+                            ?: throw IllegalArgumentException("IOT_ACTION benötigt <deviceId> [toggle|on|off]")
+                        val act = parts.getOrNull(1) ?: "toggle"
+                        runtimeBridge.triggerIotDevice(devId, act)
+                        output.add("IoT-Aktion ausgeführt: $devId -> $act")
+                    }
+                    "AI_ASK" -> {
+                        require(arg.isNotEmpty()) { "AI_ASK benötigt einen Prompt" }
+                        val reply = runtimeBridge.askLocalAi(arg)
+                        output.add("KI: $reply")
                     }
                     else -> {
                         val err = "Zeile ${index + 1}: Unbekannter Makro-Befehl '$cmd'"

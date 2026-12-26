@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Process-scoped runtime holder so rotating between Portrait and Landscape never disconnects
- * the active Google Cast V2 TLS session, Keep-Alive loop, or running DashHub HTTP server.
+ * active Google Cast V2 TLS sessions, DashHub HTTP server, Media streams, Smart-Home state, or AI sessions.
  */
 class NestHubAppState private constructor(appContext: Context) {
 
@@ -29,6 +29,20 @@ class NestHubAppState private constructor(appContext: Context) {
     val discoveryManager = CastDiscoveryManager(context, logStore)
     val updater = GitHubUpdater(logStore)
     val diagnostics = DiagnosticsRunner(logStore)
+    val mediaController: MediaStreamController = MediaStreamController(
+        stateFile = File(context.filesDir, "media_state.json"),
+        logger = logStore,
+    )
+    val smartHomeManager: SmartHomeManager = SmartHomeManager(
+        devicesFile = File(context.filesDir, "smarthome_devices.json"),
+        credentialsFile = File(context.filesDir, "smarthome_credentials.json"),
+        logger = logStore,
+    )
+    val aiManager: AiAssistantManager = AiAssistantManager(
+        configFile = File(context.filesDir, "ai_config.json"),
+        logger = logStore,
+        actionBridge = { directive -> handleAiDirective(directive) },
+    )
     val backupDir: File = File(context.getExternalFilesDir(null) ?: context.filesDir, "backups").apply { mkdirs() }
     val backupManager: NestHubBackupManager = NestHubBackupManager(
         defaultBackupDir = backupDir,
@@ -44,6 +58,37 @@ class NestHubAppState private constructor(appContext: Context) {
         fun onServerStateChanged(running: Boolean, url: String)
         fun onCastConnectionChanged(connected: Boolean, host: String)
         fun getPreferredDashPort(): Int
+    }
+
+    private fun handleAiDirective(directive: String): String? {
+        val parts = directive.split(":", limit = 2).map { it.trim() }
+        val kind = parts.getOrNull(0)?.uppercase(Locale.US) ?: return null
+        val arg = parts.getOrNull(1).orEmpty()
+        return when (kind) {
+            "MEDIA" -> {
+                mediaController.playStream(arg, openMiniPlayer = true)
+                "Stream gestartet: $arg"
+            }
+            "IOT" -> {
+                val sub = arg.split(Regex("\\s+"))
+                val devId = sub.getOrNull(0).orEmpty()
+                val act = sub.getOrNull(1) ?: "toggle"
+                val dev = smartHomeManager.executeAction(devId, act)
+                "IoT ${dev.name}: ${dev.lastStatusText}"
+            }
+            "NOTE" -> {
+                val sub = arg.split("|", limit = 2)
+                val title = sub[0].trim().ifEmpty { "KI-Notiz" }
+                val body = sub.getOrNull(1)?.trim().orEmpty()
+                layoutStore.addWidget(DashboardWidget("w-${UUID.randomUUID().toString().take(8)}", "note", title, body, "#A371F7"))
+                "Kachel angelegt: $title"
+            }
+            "SCRIPT" -> {
+                val res = scriptManager.executeById(arg, sourceEvent = "ai_assistant")
+                "Skript ${res.scriptName}: RC=${res.exitCode}"
+            }
+            else -> null
+        }
     }
 
     private val runtimeBridge: ScriptRuntimeBridge = object : ScriptRuntimeBridge {
@@ -95,6 +140,22 @@ class NestHubAppState private constructor(appContext: Context) {
                 ),
             )
         }
+
+        override fun playMediaStream(url: String) {
+            mediaController.playStream(url, openMiniPlayer = true)
+        }
+
+        override fun stopMediaStream() {
+            mediaController.stopStream(closeMini = false)
+        }
+
+        override fun triggerIotDevice(deviceId: String, action: String) {
+            smartHomeManager.executeAction(deviceId, action)
+        }
+
+        override fun askLocalAi(prompt: String): String {
+            return aiManager.sendPrompt(prompt).lastAssistantReply
+        }
     }
 
     val scriptManager: ScriptManager = ScriptManager(
@@ -109,6 +170,9 @@ class NestHubAppState private constructor(appContext: Context) {
         statsProvider = { buildAndroidStats() },
         layoutStore = layoutStore,
         scriptManager = scriptManager,
+        mediaController = mediaController,
+        smartHomeManager = smartHomeManager,
+        aiManager = aiManager,
     )
 
     private fun buildAndroidStats(): JSONObject {

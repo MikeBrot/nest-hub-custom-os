@@ -40,7 +40,9 @@ class NestHubCastClient(private val logger: DebugLogStore) {
         const val NS_HEARTBEAT = "urn:x-cast:com.google.cast.tp.heartbeat"
         const val NS_RECEIVER = "urn:x-cast:com.google.cast.receiver"
         const val NS_DASHCAST = "urn:x-cast:com.madmod.dashcast"
+        const val NS_MEDIA = "urn:x-cast:com.google.cast.media"
         const val APP_DASHCAST = "84912283"
+        const val APP_DEFAULT_MEDIA = "CC1AD845"
         const val SENDER_ID = "sender-0"
         const val RECEIVER_ID = "receiver-0"
     }
@@ -261,6 +263,58 @@ class NestHubCastClient(private val logger: DebugLogStore) {
         }
         sendJson(RECEIVER_ID, NS_RECEIVER, payload)
         logger.log("Aktive Cast-App beendet.", "INFO", "CAST")
+    }
+
+    /**
+     * Launches Google Cast Default Media Receiver (CC1AD845) and loads an audio/video stream URL directly.
+     */
+    fun castMediaStream(
+        streamUrl: String,
+        contentType: String = MediaStreamController.inferContentType(streamUrl),
+        title: String = "Nest Hub Media Stream",
+    ) {
+        val cleanUrl = streamUrl.trim()
+        require(cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")) {
+            "Medien-URL muss mit http:// oder https:// beginnen."
+        }
+        ensureConnected()
+        stopKeepAlive()
+
+        logger.log("Starte Cast Media Receiver ($APP_DEFAULT_MEDIA) für Stream: $cleanUrl ($contentType)", "INFO", "CAST")
+        val launchPayload = JSONObject()
+            .put("type", "LAUNCH")
+            .put("appId", APP_DEFAULT_MEDIA)
+            .put("requestId", requestId.getAndIncrement())
+        sendJson(RECEIVER_ID, NS_RECEIVER, launchPayload)
+
+        val deadline = System.currentTimeMillis() + 8000L
+        var transportId = ""
+        while (System.currentTimeMillis() < deadline) {
+            val snap = lastStatus
+            if (snap.appId == APP_DEFAULT_MEDIA && snap.transportId.isNotEmpty()) {
+                transportId = snap.transportId
+                break
+            }
+            waitForStatusUpdate(400)
+        }
+        if (transportId.isEmpty()) {
+            throw IllegalStateException("Media Receiver lieferte keine transportId innerhalb von 8 Sekunden.")
+        }
+
+        sendJson(transportId, NS_CONNECTION, JSONObject().put("type", "CONNECT"))
+        val mediaObj = JSONObject()
+            .put("contentId", cleanUrl)
+            .put("streamType", "LIVE")
+            .put("contentType", contentType)
+            .put("metadata", JSONObject().put("metadataType", 0).put("title", title))
+
+        val loadPayload = JSONObject()
+            .put("type", "LOAD")
+            .put("requestId", requestId.getAndIncrement())
+            .put("autoplay", true)
+            .put("media", mediaObj)
+        sendJson(transportId, NS_MEDIA, loadPayload)
+        logger.log("Medien-Stream erfolgreich an Nest Hub gesendet ($title).", "INFO", "CAST")
     }
 
     private fun ensureConnected() {
