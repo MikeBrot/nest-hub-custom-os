@@ -1,7 +1,9 @@
 package de.mikebrot.nesthubos
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -14,6 +16,27 @@ import java.net.URL
 import kotlin.io.path.createTempDirectory
 
 class NestHubCoreTest {
+
+    private class FakeRuntimeBridge(
+        private val layoutStore: DashboardLayoutStore,
+    ) : ScriptRuntimeBridge {
+        val actions = mutableListOf<String>()
+        override fun getDashHubUrl(): String = "http://127.0.0.1:8765/"
+        override fun startDashHubServer(port: Int?): String {
+            actions.add("DASHHUB_START:${port ?: 8765}")
+            return "http://127.0.0.1:${port ?: 8765}/"
+        }
+        override fun stopDashHubServer() { actions.add("DASHHUB_STOP") }
+        override fun connectCast(host: String, port: Int) { actions.add("CONNECT:$host:$port") }
+        override fun castUrl(url: String) { actions.add("CAST:$url") }
+        override fun setVolume(percent: Int) { actions.add("VOLUME:$percent") }
+        override fun setMuted(muted: Boolean) { actions.add("MUTE:$muted") }
+        override fun stopCastApp() { actions.add("STOP_APP") }
+        override fun addDashboardNote(title: String, body: String) {
+            actions.add("ADD_NOTE:$title|$body")
+            layoutStore.addWidget(DashboardWidget("w-macro", "note", title, body))
+        }
+    }
 
     @Test
     fun testCastV2ProtoRoundTripAndFraming() {
@@ -66,11 +89,137 @@ class NestHubCoreTest {
     }
 
     @Test
-    fun testDashHubHttpServerLiveEndpoints() {
+    fun testDashboardLayoutStoreAddMoveUpdatePersistAcrossRestart() {
+        val dir = createTempDirectory("nesthub-layout-test").toFile()
+        try {
+            val logger = DebugLogStore(File(dir, "debug.log"))
+            val layoutFile = File(dir, "dashboard_layout.json")
+            val store1 = DashboardLayoutStore(layoutFile, logger)
+
+            assertEquals(6, store1.getLayout().widgets.size)
+            store1.setColumns(4)
+            store1.addWidget(
+                DashboardWidget(
+                    id = "w-custom",
+                    type = "note",
+                    title = "Wohnzimmer",
+                    subtitle = "Temperatur 21°C",
+                    accentColor = "#3FB950",
+                    colSpan = 2,
+                ),
+            )
+            store1.moveWidget("w-custom", -2)
+            val movedIdx = store1.getLayout().widgets.indexOfFirst { it.id == "w-custom" }
+            assertEquals(4, movedIdx)
+
+            store1.updateWidget(
+                store1.getLayout().widgets[movedIdx].copy(title = "Wohnzimmer Neu"),
+            )
+
+            // Simulate app restart by instantiating a brand-new store from disk
+            val store2 = DashboardLayoutStore(layoutFile, logger)
+            val reloaded = store2.getLayout()
+            assertEquals(4, reloaded.columns)
+            assertEquals(7, reloaded.widgets.size)
+            assertEquals("Wohnzimmer Neu", reloaded.widgets[4].title)
+            assertEquals(2, reloaded.widgets[4].colSpan)
+
+            store2.removeWidget("w-custom")
+            assertFalse(store2.getLayout().widgets.any { it.id == "w-custom" })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testScriptManagerMacroShellAndEventsPersistence() {
+        val dir = createTempDirectory("nesthub-script-test").toFile()
+        try {
+            val logger = DebugLogStore(File(dir, "debug.log"))
+            val layoutStore = DashboardLayoutStore(File(dir, "dashboard_layout.json"), logger)
+            val bridge = FakeRuntimeBridge(layoutStore)
+            val scriptsFile = File(dir, "scripts.json")
+            val mgr1 = ScriptManager(scriptsFile, dir, logger, bridge)
+
+            // Save & run a custom Macro script
+            val macro = mgr1.saveScript(
+                UserScript(
+                    id = "s-test-macro",
+                    name = "Test Makro",
+                    type = "macro",
+                    trigger = "on_connect",
+                    code = """
+                        LOG Makro läuft
+                        VOLUME 65
+                        CAST ${'$'}DASHHUB_URL
+                        ADD_NOTE Makro-Notiz | Alles aktiv
+                    """.trimIndent(),
+                ),
+            )
+            val macroRes = mgr1.executeById(macro.id)
+            assertEquals(0, macroRes.exitCode)
+            assertTrue(bridge.actions.contains("VOLUME:65"))
+            assertTrue(bridge.actions.contains("CAST:http://127.0.0.1:8765/"))
+            assertTrue(layoutStore.getLayout().widgets.any { it.title == "Makro-Notiz" })
+
+            // Save & run a real Shell script directly without recompiling
+            val shell = mgr1.saveScript(
+                UserScript(
+                    id = "s-test-shell",
+                    name = "Shell Echo Test",
+                    type = "shell",
+                    trigger = "manual",
+                    code = "echo HELLO_FROM_SHELL_SCRIPT\nexit 0",
+                ),
+            )
+            val shellRes = mgr1.executeById(shell.id)
+            assertEquals(0, shellRes.exitCode)
+            assertTrue(shellRes.outputLines.any { it.contains("HELLO_FROM_SHELL_SCRIPT") })
+
+            // Trigger event and verify persistence across restart
+            val eventResults = mgr1.triggerEvent("on_connect")
+            assertTrue(eventResults.any { it.scriptId == "s-test-macro" && it.exitCode == 0 })
+
+            val mgr2 = ScriptManager(scriptsFile, dir, logger, bridge)
+            assertEquals("Shell Echo Test", mgr2.getScript("s-test-shell")?.name)
+            assertEquals(0, mgr2.getScript("s-test-shell")?.lastExitCode)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testDashHubHttpServerDynamicLayoutAndScriptRunApi() {
         val dir = createTempDirectory("nesthub-http-test").toFile()
-        val store = DebugLogStore(File(dir, "debug.log"))
-        val server = DashHubHttpServer(store)
-        server.title = "Android DashHub Test"
+        val logger = DebugLogStore(File(dir, "debug.log"))
+        val layoutStore = DashboardLayoutStore(File(dir, "dashboard_layout.json"), logger)
+        val bridge = FakeRuntimeBridge(layoutStore)
+        val scriptMgr = ScriptManager(File(dir, "scripts.json"), dir, logger, bridge)
+        val customScript = scriptMgr.saveScript(
+            UserScript(
+                id = "s-api-run",
+                name = "API Trigger",
+                type = "macro",
+                trigger = "manual",
+                code = "LOG Ausgelöst über DashHub API",
+            ),
+        )
+        layoutStore.addWidget(
+            DashboardWidget(
+                id = "w-btn",
+                type = "action_button",
+                title = "Szene Starten",
+                subtitle = "Makro starten",
+                scriptId = customScript.id,
+            ),
+        )
+
+        val server = DashHubHttpServer(
+            logger = logger,
+            layoutStore = layoutStore,
+            scriptManager = scriptMgr,
+        )
+        server.title = "Android DashHub Editor Test"
         server.start(0)
         try {
             val base = "http://127.0.0.1:${server.boundPort}"
@@ -78,19 +227,32 @@ class NestHubCoreTest {
             val htmlConn = URL("$base/").openConnection() as HttpURLConnection
             assertEquals(200, htmlConn.responseCode)
             val html = htmlConn.inputStream.bufferedReader().readText()
-            assertTrue(html.contains("Android DashHub Test"))
-            assertTrue(html.contains("LIVE DASHHUB"))
+            assertTrue(html.contains("Android DashHub Editor Test"))
+            assertTrue(html.contains("Szene Starten"))
+            assertTrue(html.contains("runScript('s-api-run'"))
 
-            val statsConn = URL("$base/api/stats").openConnection() as HttpURLConnection
-            assertEquals(200, statsConn.responseCode)
-            val stats = JSONObject(statsConn.inputStream.bufferedReader().readText())
-            assertTrue(stats.has("time"))
-            assertTrue(stats.has("lan_ip"))
+            // GET /api/layout
+            val layoutConn = URL("$base/api/layout").openConnection() as HttpURLConnection
+            assertEquals(200, layoutConn.responseCode)
+            val layoutJson = JSONObject(layoutConn.inputStream.bufferedReader().readText())
+            assertTrue(layoutJson.getJSONArray("widgets").length() >= 7)
 
-            val healthConn = URL("$base/health").openConnection() as HttpURLConnection
-            assertEquals(200, healthConn.responseCode)
-            val health = JSONObject(healthConn.inputStream.bufferedReader().readText())
-            assertEquals("ok", health.getString("status"))
+            // GET /api/scripts
+            val scriptsConn = URL("$base/api/scripts").openConnection() as HttpURLConnection
+            assertEquals(200, scriptsConn.responseCode)
+            val scriptsArr = JSONArray(scriptsConn.inputStream.bufferedReader().readText())
+            assertTrue(scriptsArr.length() >= 4)
+
+            // POST /api/scripts/s-api-run/run
+            val runConn = (URL("$base/api/scripts/s-api-run/run").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+            }
+            runConn.outputStream.use { it.write(ByteArray(0)) }
+            assertEquals(200, runConn.responseCode)
+            val runJson = JSONObject(runConn.inputStream.bufferedReader().readText())
+            assertEquals(0, runJson.getInt("exitCode"))
+            assertTrue(runJson.getJSONArray("output").toString().contains("Ausgelöst über DashHub API"))
         } finally {
             server.stop()
             dir.deleteRecursively()

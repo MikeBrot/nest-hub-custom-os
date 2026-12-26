@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@color/bg_dark"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="10dp">
 
     <!-- Top Header -->
     <LinearLayout
@@ -14,7 +14,7 @@
         android:background="@color/panel_dark"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="12dp">
+        android:padding="10dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -27,16 +27,16 @@
                 android:layout_height="wrap_content"
                 android:text="Nest Hub Custom OS"
                 android:textColor="@color/text_primary"
-                android:textSize="18sp"
+                android:textSize="17sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvSubtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Software-Modus (DashHub / Cast V2)"
+                android:text="DashHub · Live-Editor · Skript-Engine"
                 android:textColor="@color/text_muted"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
         </LinearLayout>
 
         <TextView
@@ -46,27 +46,28 @@
             android:paddingEnd="8dp"
             android:text="Update: Bereit"
             android:textColor="@color/accent_blue"
-            android:textSize="12sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnHeaderUpdate"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
+            android:layout_height="36dp"
             android:text="Update"
             android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+            android:textSize="11sp" />
     </LinearLayout>
 
-    <!-- Tab Selector -->
+    <!-- Scrollable Tab Selector (5 Tabs) -->
     <com.google.android.material.tabs.TabLayout
         android:id="@+id/tabLayout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
         android:background="@color/panel_dark"
         app:tabIndicatorColor="@color/accent_blue"
+        app:tabMode="scrollable"
         app:tabSelectedTextColor="@color/accent_blue"
         app:tabTextColor="@color/text_muted" />
 
@@ -75,7 +76,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="6dp"
-        android:layout_weight="1.35"
+        android:layout_weight="1.45"
         android:fillViewport="true">
 
         <FrameLayout
@@ -316,7 +317,7 @@
                         android:layout_height="44dp"
                         android:layout_marginTop="6dp"
                         android:background="@color/surface_dark"
-                        android:hint="Optionale Iframe-URL (z. B. Home Assistant)"
+                        android:hint="Optionale Vollbild-Iframe-URL (leer = Editor-Kacheln)"
                         android:inputType="textUri"
                         android:paddingHorizontal="10dp"
                         android:textColor="@color/text_primary"
@@ -442,7 +443,417 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- TAB 2: System & Netzwerk Diagnose -->
+            <!-- TAB 2: Lokaler Live-Dashboard-Editor -->
+            <LinearLayout
+                android:id="@+id/tabEditor"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="8dp"
+                android:visibility="gone">
+
+                <!-- Layout Header & Grid Settings -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@color/panel_dark"
+                    android:orientation="vertical"
+                    android:padding="12dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Lokaler Dashboard-Editor (Live JSON)"
+                            android:textColor="@color/accent_blue"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvLayoutRev"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Rev 1"
+                            android:textColor="@color/status_ok"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Kacheln hinzufügen, verschieben (▲/▼) &amp; konfigurieren. Gespeichert in dashboard_layout.json — Nest Hub lädt Änderungen automatisch live nach."
+                        android:textColor="@color/text_muted"
+                        android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Spalten:"
+                            android:textColor="@color/text_primary"
+                            android:textSize="12sp" />
+
+                        <Spinner
+                            android:id="@+id/spGridColumns"
+                            android:layout_width="86dp"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@color/surface_dark" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnResetLayout"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="38dp"
+                            android:layout_marginStart="8dp"
+                            android:text="Standard"
+                            android:textColor="@color/text_primary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Active Tiles List (Dynamic Cards with Move Up/Down, Edit, Delete) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@color/panel_dark"
+                    android:orientation="vertical"
+                    android:padding="12dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Aktive Kacheln &amp; Widgets (Reihenfolge)"
+                        android:textColor="@color/accent_blue"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:id="@+id/llWidgetList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="vertical" />
+                </LinearLayout>
+
+                <!-- Add / Edit Widget Form -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@color/panel_dark"
+                    android:orientation="vertical"
+                    android:padding="12dp">
+
+                    <TextView
+                        android:id="@+id/tvWidgetFormTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Kachel konfigurieren / neu anlegen"
+                        android:textColor="@color/accent_blue"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <Spinner
+                            android:id="@+id/spWidgetType"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_weight="1"
+                            android:background="@color/surface_dark" />
+
+                        <Spinner
+                            android:id="@+id/spWidgetSpan"
+                            android:layout_width="96dp"
+                            android:layout_height="42dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@color/surface_dark" />
+                    </LinearLayout>
+
+                    <EditText
+                        android:id="@+id/etWidgetTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:layout_marginTop="6dp"
+                        android:background="@color/surface_dark"
+                        android:hint="Kachel-Titel (z. B. Wohnzimmer-Szene)"
+                        android:paddingHorizontal="10dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="13sp" />
+
+                    <EditText
+                        android:id="@+id/etWidgetSubtitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:layout_marginTop="6dp"
+                        android:background="@color/surface_dark"
+                        android:hint="Untertitel / Notiztext / Button-Beschriftung"
+                        android:paddingHorizontal="10dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="13sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Farbe:"
+                            android:textColor="@color/text_muted"
+                            android:textSize="12sp" />
+
+                        <Spinner
+                            android:id="@+id/spWidgetColor"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:background="@color/surface_dark" />
+
+                        <CheckBox
+                            android:id="@+id/cbWidgetEnabled"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:checked="true"
+                            android:text="Aktiv"
+                            android:textColor="@color/text_primary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <EditText
+                        android:id="@+id/etWidgetUrl"
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:layout_marginTop="6dp"
+                        android:background="@color/surface_dark"
+                        android:hint="URL (nur für Typ 'iframe')"
+                        android:inputType="textUri"
+                        android:paddingHorizontal="10dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="13sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Skript (action_button):"
+                            android:textColor="@color/text_muted"
+                            android:textSize="11sp" />
+
+                        <Spinner
+                            android:id="@+id/spWidgetScript"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:background="@color/surface_dark" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAddWidget"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="+ Kachel hinzufügen" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnSaveWidget"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:text="Änderung speichern"
+                            android:textColor="@color/text_primary" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- TAB 3: Skript-Speicher & Live-Ausführung -->
+            <LinearLayout
+                android:id="@+id/tabScripts"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/panel_dark"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Skript- &amp; Makro-Manager (Laufzeit-Ausführung)"
+                    android:textColor="@color/accent_blue"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Lege Makros oder lokale Shell-Skripte in scripts.json ab und starte sie per Button, Event oder Nest-Hub-Kachel ohne Neukompilierung."
+                    android:textColor="@color/text_muted"
+                    android:textSize="11sp" />
+
+                <Spinner
+                    android:id="@+id/spScripts"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="8dp"
+                    android:background="@color/surface_dark"
+                    android:padding="8dp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRunScript"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1.2"
+                        android:text="▶ Ausführen" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnNewScript"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="+ Neu"
+                        android:textColor="@color/text_primary" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSaveScript"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="Speichern"
+                        android:textColor="@color/text_primary" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnDeleteScript"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="✕"
+                        android:textColor="@color/status_err" />
+                </LinearLayout>
+
+                <EditText
+                    android:id="@+id/etScriptName"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="8dp"
+                    android:background="@color/surface_dark"
+                    android:hint="Skript-Name"
+                    android:paddingHorizontal="10dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <Spinner
+                        android:id="@+id/spScriptType"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@color/surface_dark" />
+
+                    <Spinner
+                        android:id="@+id/spScriptTrigger"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1.2"
+                        android:background="@color/surface_dark" />
+                </LinearLayout>
+
+                <EditText
+                    android:id="@+id/etScriptCode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/console_bg"
+                    android:fontFamily="monospace"
+                    android:gravity="top|start"
+                    android:hint="Makro-Befehle oder Shell-Code..."
+                    android:inputType="textMultiLine|textNoSuggestions"
+                    android:minLines="6"
+                    android:padding="10dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/tvScriptStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Status: Bereit"
+                    android:textColor="@color/accent_blue"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Makro-Befehle: LOG, SLEEP, DASHHUB_START, DASHHUB_STOP, CONNECT, CAST $DASHHUB_URL, VOLUME, MUTE, STOP_APP, ADD_NOTE Titel | Text, HTTP_GET, HTTP_POST · Shell-Typ nutzt /system/bin/sh"
+                    android:textColor="@color/text_muted"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <!-- TAB 4: System & Netzwerk Diagnose -->
             <LinearLayout
                 android:id="@+id/tabDiagnostics"
                 android:layout_width="match_parent"
@@ -486,7 +897,7 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- TAB 3: GitHub Selbst-Update -->
+            <!-- TAB 5: GitHub Selbst-Update -->
             <LinearLayout
                 android:id="@+id/tabUpdate"
                 android:layout_width="match_parent"
@@ -581,8 +992,8 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="8dp"
-        android:layout_weight="0.85"
+        android:layout_marginTop="6dp"
+        android:layout_weight="0.75"
         android:background="@color/panel_dark"
         android:orientation="vertical"
         android:padding="8dp">

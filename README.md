@@ -47,17 +47,20 @@ pytest -v
 
 ## Android-App (APK)
 
-Unter `android/` befindet sich die native Android-Implementierung (`de.mikebrot.nesthubos`, Android 8.0+ / API 26–35) mit identischem Funktionsumfang im **Software-Modus (DashHub / Cast V2)**:
+Unter `android/` befindet sich die native Android-Implementierung (`de.mikebrot.nesthubos`, `v1.1.0`, Android 8.0+ / API 26–35) mit identischem Funktionsumfang im **Software-Modus (DashHub / Cast V2)** plus Live-Editor & Skript-Engine:
 
 - **mDNS/NSD-Gerätesuche** (`_googlecast._tcp.` via `NsdManager` + `MulticastLock`) & direkte IP/Port-Verbindung
 - **Natives Google Cast V2 TLS-Protokoll** (`CastV2Proto` + `NestHubCastClient`) inkl. DashCast (`84912283`), Keep-Alive, Lautstärke/Mute und App-Stopp
-- **Integrierter LAN-DashHub-Webserver** (`1024×600`, Live-Android-Telemetrie `/api/stats`, `/health`, optionale Iframe-URL)
+- **Lokaler Live-Dashboard-Editor** (`DashboardLayoutStore` → `dashboard_layout.json`): Kacheln (`clock`, `host_info`, `network`, `memory`, `battery`, `status`, `note`, `iframe`, `action_button`) im laufenden Betrieb hinzufügen, per ▲/▼ verschieben, konfigurieren (Titel, Text, Farbe, Breite 1–3, Spalten 2–4) und dauerhaft speichern — der Nest Hub aktualisiert sich automatisch live über `/api/layout`
+- **Skript- & Makro-Manager** (`ScriptManager` → `scripts.json`): Benutzerdefinierte Makros (`LOG`, `SLEEP`, `DASHHUB_START`, `CONNECT`, `CAST $DASHHUB_URL`, `VOLUME`, `MUTE`, `STOP_APP`, `ADD_NOTE`, `HTTP_GET`, `HTTP_POST`) und lokale Shell-Skripte (`/system/bin/sh`) direkt per Button, Event (`on_app_start`, `on_connect`, `on_server_start`) oder Nest-Hub-Kachel (`POST /api/scripts/{id}/run`) ausführen — ohne Neukompilierung
+- **Integrierter LAN-DashHub-Webserver** (`1024×600`, Live-Android-Telemetrie `/api/stats`, `/api/layout`, `/api/scripts`, `/health`)
 - **GitHub-Selbst-Update** (`main`-Branch-Prüfung & direkter Release-APK-Download/Install via `FileProvider`)
 - **Sequentielle Netzwerk-Diagnose** & Live-`debug.log`-Konsole
 
 ### APK direkt herunterladen
 
-- **Signierte Android-APK (`v1.0.0`, 4,6 MB):** [`releases/nest-hub-custom-os-v1.0.0.apk`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.0.0.apk)
+- **Signierte Android-APK (`v1.1.0`, Live-Editor + Skript-Manager):** [`releases/nest-hub-custom-os-v1.1.0.apk`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.1.0.apk)
+- **Ältere Version (`v1.0.0`):** [`releases/nest-hub-custom-os-v1.0.0.apk`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.0.0.apk)
 
 ### APK selbst bauen
 
@@ -67,5 +70,6 @@ gradle --no-daemon testDebugUnitTest assembleRelease
 # Fertige signierte APK:
 # android/app/build/outputs/apk/release/app-release.apk
 ```
+
 
 
