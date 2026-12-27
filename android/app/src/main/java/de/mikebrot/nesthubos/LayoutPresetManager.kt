@@ -137,6 +137,15 @@ class LayoutPresetManager(
         return arr
     }
 
+    fun reloadFromDisk(): List<DashboardLayoutPreset> {
+        val reloaded = loadFromDisk()
+        synchronized(lock) {
+            presets = reloaded
+        }
+        logger.log("Layout-Presets neu von Disk geladen (${reloaded.size} Einträge).", "INFO", "PRESET")
+        return reloaded
+    }
+
     private fun loadFromDisk(): List<DashboardLayoutPreset> {
         synchronized(lock) {
             if (!presetsFile.exists()) {

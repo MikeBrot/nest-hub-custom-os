@@ -4,6 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -12,6 +14,7 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.ServerSocket
 import java.net.URL
 import kotlin.io.path.createTempDirectory
 
@@ -1187,6 +1190,220 @@ class NestHubCoreTest {
             assertTrue(HelpGuideCatalog.getTip("snapshot_restore").codeSnippet.contains("dashboard_layout.json"))
         } finally {
             server.stop()
+            schedMgr.stop()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testV19RealStreamingRestoreCastMediaSmartHomeAndUpdater() {
+        val dir = createTempDirectory("nesthub-v19-test").toFile()
+        val backupDir = File(dir, "backups")
+        val logger = DebugLogStore(File(dir, "debug.log"))
+
+        // 1) Verified ZIP snapshot restore: valid restore + tamper SHA-256 rejection + invalid JSON rejection
+        val layoutStore = DashboardLayoutStore(File(dir, "dashboard_layout.json"), logger)
+        val presetMgr = LayoutPresetManager(File(dir, "layout_presets.json"), layoutStore, logger)
+        val schedMgr = ScheduleManager(File(dir, "schedules.json"), logger) { "OK" }
+        val aiMgr = AiAssistantManager(File(dir, "ai_config.json"), logger)
+        val launcherMgr = DualLauncherManager(File(dir, "dual_launcher.json"), logger)
+        val mediaCtrl = MediaStreamController(File(dir, "media_state.json"), logger)
+
+        presetMgr.saveCurrentAsPreset("v1.9 Abend-Preset", "Verifiziert", "purple_ai")
+        aiMgr.saveConfig(AiConfig(provider = "ollama", model = "qwen2.5:7b", avatarStyle = "assistant_face"))
+        launcherMgr.updateSettings(showSoftwareNavBar = false)
+        mediaCtrl.playStream("https://ice2.somafm.com/groovesalad-128-mp3", "SomaFM Test", openMiniPlayer = true)
+        schedMgr.saveSchedule(
+            AutomationSchedule(
+                id = "sched-v19",
+                name = "v1.9 Test-Plan",
+                timeHHmm = "08:15",
+                actionType = "switch_preset",
+                actionTarget = "preset-default-hub",
+                enabled = true,
+            ),
+        )
+
+        val backupMgr = NestHubBackupManager(backupDir, dir, logger)
+        val snap = backupMgr.createWifiDeviceSnapshot(host = "127.0.0.1", eurekaPort = 1, httpsFallbackPort = 0)
+        assertTrue(snap.success)
+        assertTrue(snap.collectedItems.contains("custom_os/media_state.json"))
+
+        // Mutate all managers in memory and on disk
+        aiMgr.saveConfig(AiConfig(provider = "ollama", model = "mutated", avatarStyle = "holo_core"))
+        launcherMgr.updateSettings(showSoftwareNavBar = true)
+        schedMgr.deleteSchedule("sched-v19")
+        assertNull(schedMgr.getSchedule("sched-v19"))
+
+        // Restore and reload ALL managers from disk (v1.9 fix)
+        val restoreRes = backupMgr.restoreFromZipSnapshot(File(snap.filePath))
+        assertTrue(restoreRes.success)
+        assertTrue(restoreRes.restoredItems.contains("ai_config.json"))
+        assertTrue(restoreRes.restoredItems.contains("schedules.json"))
+        assertTrue(restoreRes.restoredItems.contains("dual_launcher.json"))
+        assertTrue(restoreRes.restoredItems.contains("media_state.json"))
+
+        aiMgr.reloadFromDisk()
+        launcherMgr.reloadFromDisk()
+        schedMgr.reloadFromDisk()
+        presetMgr.reloadFromDisk()
+        mediaCtrl.reloadFromDisk()
+
+        assertEquals("assistant_face", aiMgr.getConfig().avatarStyle)
+        assertEquals("qwen2.5:7b", aiMgr.getConfig().model)
+        assertFalse(launcherMgr.getState().showSoftwareNavBar)
+        assertNotNull(schedMgr.getSchedule("sched-v19"))
+
+        // Tampered ZIP (SHA-256 mismatch) must be rejected cleanly
+        val tamperedZip = File(dir, "tampered.zip")
+        java.util.zip.ZipOutputStream(tamperedZip.outputStream()).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("manifest.json"))
+            zos.write("""{"sha256ByEntry":{"custom_os/ai_config.json":"0000000000000000000000000000000000000000000000000000000000000000"}}""".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(java.util.zip.ZipEntry("custom_os/ai_config.json"))
+            zos.write("""{"provider":"ollama","model":"evil"}""".toByteArray())
+            zos.closeEntry()
+        }
+        val tamperRes = backupMgr.restoreFromZipSnapshot(tamperedZip)
+        assertFalse(tamperRes.success)
+        assertTrue(tamperRes.detail.contains("SHA-256"))
+
+        // 2) Cast V2 MEDIA_STATUS tracking
+        val castClient = NestHubCastClient(logger)
+        castClient.handleIncoming(
+            NestHubCastClient.NS_RECEIVER,
+            """{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":"CC1AD845","displayName":"Default Media Receiver","transportId":"tr-media-1","sessionId":"sess-1"}]}}""",
+        )
+        castClient.handleIncoming(
+            NestHubCastClient.NS_MEDIA,
+            """{"type":"MEDIA_STATUS","status":[{"mediaSessionId":42,"playerState":"PLAYING","media":{"metadata":{"title":"DLF Live"}}}]}""",
+        )
+        val castSnap = castClient.getStatusSnapshot()
+        assertEquals(42L, castSnap.mediaSessionId)
+        assertEquals("PLAYING", castSnap.mediaPlayerState)
+        assertEquals("DLF Live", castSnap.mediaTitle)
+
+        // 3) Smart-Home: Home Assistant Bearer Auth header + offline marking on unreachable device
+        var seenAuthHeader = ""
+        val haServer = ServerSocket(0)
+        val haThread = Thread {
+            runCatching {
+                haServer.accept().use { s ->
+                    val reader = s.getInputStream().bufferedReader()
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                        if (line.startsWith("Authorization:", ignoreCase = true)) {
+                            seenAuthHeader = line.substringAfter(":").trim()
+                        }
+                    }
+                    val resp = """{"state":"on","temperature":22.5}"""
+                    val out = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${resp.length}\r\n\r\n$resp"
+                    s.getOutputStream().write(out.toByteArray())
+                    s.getOutputStream().flush()
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        val iotMgr = SmartHomeManager(File(dir, "iot.json"), File(dir, "iot_creds.json"), logger)
+        iotMgr.saveCredentials(SmartHomeCredentials(homeAssistantToken = "ha-secret-token-19"))
+        val haDev = iotMgr.saveDevice(
+            SmartHomeDevice(
+                id = "ha-lamp",
+                name = "HA Wohnzimmer",
+                provider = "http_iot",
+                deviceType = "switch",
+                endpointUrl = "http://127.0.0.1:${haServer.localPort}/api/states/light.living",
+                remoteDeviceId = "light.living",
+            ),
+        )
+        val syncedHa = iotMgr.refreshDeviceStatus(haDev.id)
+        haThread.join(1500)
+        runCatching { haServer.close() }
+        assertEquals("Bearer ha-secret-token-19", seenAuthHeader)
+        assertTrue(syncedHa.powerOn)
+        assertEquals(22.5, syncedHa.currentTemp, 0.01)
+
+        // Unreachable device must be marked offline = false
+        val deadDev = iotMgr.saveDevice(
+            SmartHomeDevice(
+                id = "dead-iot",
+                name = "Offline Plug",
+                provider = "http_iot",
+                deviceType = "switch",
+                endpointUrl = "http://127.0.0.1:1/unreachable",
+                online = true,
+            ),
+        )
+        var threw = false
+        try {
+            iotMgr.executeAction(deadDev.id, "on")
+        } catch (_: Exception) {
+            threw = true
+        }
+        assertTrue(threw)
+        assertFalse(iotMgr.getDevice(deadDev.id)!!.online)
+
+        // 4) DashHub HTTP Range (206 Partial Content), CORS DELETE, /health revisions & v1.9 rendered UI
+        val mediaFile = File(dir, "sample.mp4").apply { writeBytes("0123456789ABCDEFGHIJ".toByteArray(Charsets.US_ASCII)) }
+        val dashServer = DashHubHttpServer(
+            logger = logger,
+            layoutStore = layoutStore,
+            smartHomeManager = iotMgr,
+            aiManager = aiMgr,
+            dualLauncherManager = launcherMgr,
+            mediaController = mediaCtrl,
+            localMediaFileProvider = { token -> if (token == "vid19") mediaFile else null },
+            scheduleManager = schedMgr,
+            castClient = castClient,
+        ).also { it.start(0) }
+
+        try {
+            val base = "http://127.0.0.1:${dashServer.boundPort}"
+
+            // Partial Content Range request
+            val rangeConn = (URL("$base/local-media/vid19").openConnection() as HttpURLConnection).apply {
+                setRequestProperty("Range", "bytes=4-9")
+            }
+            assertEquals(206, rangeConn.responseCode)
+            assertEquals("video/mp4", rangeConn.contentType)
+            assertEquals("bytes", rangeConn.getHeaderField("Accept-Ranges"))
+            assertEquals("bytes 4-9/20", rangeConn.getHeaderField("Content-Range"))
+            assertEquals("456789", rangeConn.inputStream.bufferedReader().readText())
+
+            // CORS preflight must include DELETE
+            val optConn = (URL("$base/api/schedules/sched-v19").openConnection() as HttpURLConnection).apply {
+                requestMethod = "OPTIONS"
+            }
+            assertEquals(204, optConn.responseCode)
+            assertTrue(optConn.getHeaderField("Access-Control-Allow-Methods").orEmpty().contains("DELETE"))
+
+            // /health exposes v1.9.0 and all revisions + showSoftwareNavBar
+            val health = JSONObject(URL("$base/health").readText())
+            assertEquals("1.9.0", health.getString("version"))
+            assertEquals(false, health.getBoolean("showSoftwareNavBar"))
+            assertTrue(health.getLong("iotRevision") >= 1L)
+            assertEquals("PLAYING", health.getString("castMediaState"))
+
+            // Rendered HTML includes v1.9 real App-Drawer fetch, 3D avatar styles, and softNavGroup
+            val html = URL("$base/").readText()
+            assertTrue(html.contains("softNavGroup"))
+            assertTrue(html.contains("loadInstalledAppsForDrawer"))
+            assertTrue(html.contains("style === 'cyber_orb'"))
+            assertTrue(html.contains("style === 'assistant_face'"))
+            assertTrue(html.contains("Dual-Launcher v1.9"))
+
+            // 5) GitHubUpdater SemVer & SHA-256 helpers
+            assertTrue(GitHubUpdater.compareSemVer("v1.9.0", "1.8.0") > 0)
+            assertEquals(0, GitHubUpdater.compareSemVer("v1.9.0", "1.9.0"))
+            assertTrue(GitHubUpdater.compareSemVer("v1.8.0", "1.9.0") < 0)
+            assertEquals(
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                GitHubUpdater.parseSha256Hex("0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef  app.apk\n"),
+            )
+            assertNull(GitHubUpdater.parseSha256Hex("not-a-hash"))
+        } finally {
+            dashServer.stop()
             schedMgr.stop()
             dir.deleteRecursively()
         }

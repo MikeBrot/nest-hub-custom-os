@@ -208,6 +208,18 @@ class DualLauncherManager(
         return next
     }
 
+    fun reloadFromDisk(): DualLauncherState {
+        val reloaded = loadFromDisk()
+        val notify: List<(DualLauncherState) -> Unit>
+        synchronized(lock) {
+            state = reloaded.copy(revision = state.revision + 1L)
+            notify = listeners.toList()
+        }
+        logger.log("Dual-Launcher-Status neu von Disk geladen (${state.activeMode}).", "INFO", "LAUNCHER")
+        notify.forEach { runCatching { it(state) } }
+        return state
+    }
+
     private fun loadFromDisk(): DualLauncherState {
         synchronized(lock) {
             if (!stateFile.exists()) return DualLauncherState()
@@ -226,9 +238,8 @@ class DualLauncherManager(
 }
 
 /**
- * Bound/started Android Service acting as the persistent Dual-Launcher system hook so
- * mode switches between Original Nest Hub and Custom OS remain coordinated in-process
- * across Activity rotations and HOME button presses.
+ * Persistent Android Foreground Service keeping DashHub HTTP server, Cast Keep-Alive,
+ * Automation Schedules, and Dual-Launcher switching alive reliably across Android 8-15.
  */
 class DualLauncherService : Service() {
 
@@ -238,15 +249,30 @@ class DualLauncherService : Service() {
 
     private val binder = LocalBinder()
 
+    override fun onCreate() {
+        super.onCreate()
+        ensureNotificationChannel()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val state = NestHubAppState.getInstance(applicationContext)
         val action = intent?.action
+        if (action == ACTION_STOP_SERVICE) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        promoteToForeground(state)
+
         when (action) {
             ACTION_SWITCH_CUSTOM_OS -> state.bgExecutor.execute {
-                state.dualLauncherManager.switchMode(DualLauncherState.MODE_CUSTOM_OS, "System-Service")
+                state.dualLauncherManager.switchMode(DualLauncherState.MODE_CUSTOM_OS, "Notification-Service")
+                promoteToForeground(state)
             }
             ACTION_SWITCH_ORIGINAL -> state.bgExecutor.execute {
-                state.dualLauncherManager.switchMode(DualLauncherState.MODE_ORIGINAL, "System-Service")
+                state.dualLauncherManager.switchMode(DualLauncherState.MODE_ORIGINAL, "Notification-Service")
+                promoteToForeground(state)
             }
         }
         return START_STICKY
@@ -254,8 +280,75 @@ class DualLauncherService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = binder
 
+    private fun ensureNotificationChannel() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager ?: return
+            val channel = android.app.NotificationChannel(
+                CHANNEL_ID,
+                "Nest Hub Custom OS Dienst",
+                android.app.NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "Hält DashHub-Server, Cast Keep-Alive, Zeitpläne und Dual-Launcher stabil aktiv."
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun promoteToForeground(state: NestHubAppState) {
+        runCatching {
+            val modeLabel = if (state.dualLauncherManager.getState().activeMode == DualLauncherState.MODE_ORIGINAL) {
+                "Nest Hub Original"
+            } else {
+                "Custom OS"
+            }
+            val serverInfo = if (state.dashHubServer.isRunning) state.dashHubServer.lanUrl else "DashHub bereit"
+            val openAppIntent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val piFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            val contentPi = android.app.PendingIntent.getActivity(this, 100, openAppIntent, piFlags)
+
+            val customPi = android.app.PendingIntent.getService(
+                this,
+                101,
+                Intent(this, DualLauncherService::class.java).setAction(ACTION_SWITCH_CUSTOM_OS),
+                piFlags,
+            )
+            val origPi = android.app.PendingIntent.getService(
+                this,
+                102,
+                Intent(this, DualLauncherService::class.java).setAction(ACTION_SWITCH_ORIGINAL),
+                piFlags,
+            )
+
+            val notification = androidx.core.app.NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Nest Hub Custom OS · $modeLabel")
+                .setContentText(serverInfo)
+                .setOngoing(true)
+                .setContentIntent(contentPi)
+                .addAction(0, "Custom OS", customPi)
+                .addAction(0, "Original", origPi)
+                .build()
+
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        }
+    }
+
     companion object {
+        const val CHANNEL_ID = "nesthub_custom_os_service"
+        const val NOTIFICATION_ID = 1901
         const val ACTION_SWITCH_CUSTOM_OS = "de.mikebrot.nesthubos.ACTION_SWITCH_CUSTOM_OS"
         const val ACTION_SWITCH_ORIGINAL = "de.mikebrot.nesthubos.ACTION_SWITCH_ORIGINAL"
+        const val ACTION_STOP_SERVICE = "de.mikebrot.nesthubos.ACTION_STOP_SERVICE"
     }
 }

@@ -28,6 +28,7 @@ data class SmartHomeCredentials(
     val ewelinkAppSecret: String = "",
     val ewelinkAccessToken: String = "",
     val alexaDefaultToken: String = "",
+    val homeAssistantToken: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("tuyaRegion", tuyaRegion)
@@ -40,6 +41,7 @@ data class SmartHomeCredentials(
         .put("ewelinkAppSecret", ewelinkAppSecret)
         .put("ewelinkAccessToken", ewelinkAccessToken)
         .put("alexaDefaultToken", alexaDefaultToken)
+        .put("homeAssistantToken", homeAssistantToken)
 
     companion object {
         fun fromJson(obj: JSONObject): SmartHomeCredentials = SmartHomeCredentials(
@@ -53,6 +55,7 @@ data class SmartHomeCredentials(
             ewelinkAppSecret = obj.optString("ewelinkAppSecret", ""),
             ewelinkAccessToken = obj.optString("ewelinkAccessToken", ""),
             alexaDefaultToken = obj.optString("alexaDefaultToken", ""),
+            homeAssistantToken = obj.optString("homeAssistantToken", ""),
         )
     }
 }
@@ -72,6 +75,7 @@ data class SmartHomeDevice(
     val online: Boolean = true,
     val lastStatusText: String = "Bereit",
     val updatedAt: String = "",
+    val tuyaSwitchCode: String = "switch_1",
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -88,6 +92,7 @@ data class SmartHomeDevice(
         .put("online", online)
         .put("lastStatusText", lastStatusText)
         .put("updatedAt", updatedAt)
+        .put("tuyaSwitchCode", tuyaSwitchCode)
 
     companion object {
         val VALID_PROVIDERS = listOf(
@@ -120,6 +125,7 @@ data class SmartHomeDevice(
             online = obj.optBoolean("online", true),
             lastStatusText = obj.optString("lastStatusText", "Bereit"),
             updatedAt = obj.optString("updatedAt", ""),
+            tuyaSwitchCode = obj.optString("tuyaSwitchCode", "switch_1").ifBlank { "switch_1" },
         )
     }
 }
@@ -127,7 +133,7 @@ data class SmartHomeDevice(
 /**
  * Multi-provider Smart-Home & IoT manager supporting Tuya OpenAPI (HMAC-SHA256) + Tuya LAN UDP scan,
  * eWeLink DIY Local REST (port 8081) & CoolKit v2 Cloud API, Amazon Alexa Routine Trigger gateways,
- * SSDP/UPnP LAN discovery, and HTTP REST IoT devices (Shelly/Tasmota/Home Assistant).
+ * SSDP/UPnP LAN discovery, and HTTP REST IoT devices (Shelly/Tasmota/Home Assistant with Bearer Auth).
  */
 class SmartHomeManager(
     private val devicesFile: File,
@@ -142,12 +148,31 @@ class SmartHomeManager(
     @Volatile private var credentials: SmartHomeCredentials = loadCredentials()
     @Volatile private var cachedTuyaAccessToken: String = ""
     @Volatile private var tuyaTokenExpiresAtMs: Long = 0L
+    @Volatile var revision: Long = 1L
+        private set
 
     fun listDevices(): List<SmartHomeDevice> = devices
 
     fun getDevice(id: String): SmartHomeDevice? = devices.firstOrNull { it.id == id }
 
     fun getCredentials(): SmartHomeCredentials = credentials
+
+    fun reloadFromDisk(): List<SmartHomeDevice> {
+        val reloadedDevs = loadDevices()
+        val reloadedCreds = loadCredentials()
+        val notify: List<(List<SmartHomeDevice>) -> Unit>
+        synchronized(lock) {
+            devices = reloadedDevs
+            credentials = reloadedCreds
+            cachedTuyaAccessToken = ""
+            tuyaTokenExpiresAtMs = 0L
+            revision += 1L
+            notify = listeners.toList()
+        }
+        logger.log("Smart-Home-Geräte neu von Disk geladen (${reloadedDevs.size} Geräte).", "INFO", "IOT")
+        notify.forEach { runCatching { it(reloadedDevs) } }
+        return reloadedDevs
+    }
 
     fun saveCredentials(creds: SmartHomeCredentials) {
         synchronized(lock) {
@@ -189,6 +214,7 @@ class SmartHomeManager(
             }
             persistDevicesLocked(nextList)
             devices = nextList
+            revision += 1L
             notify = listeners.toList()
         }
         logger.log("Smart-Home Gerät gespeichert: '${clean.name}' [${clean.provider} / ${clean.deviceType}]", "INFO", "IOT")
@@ -206,6 +232,7 @@ class SmartHomeManager(
             if (removed) {
                 persistDevicesLocked(nextList)
                 devices = nextList
+                revision += 1L
             }
             notify = listeners.toList()
         }
@@ -276,32 +303,43 @@ class SmartHomeManager(
             }
         }
 
-        // 2) Tuya Local UDP broadcast packet listener (0x000055AA magic frame on UDP 6666)
-        runCatching {
-            DatagramSocket(null).use { sock ->
-                sock.reuseAddress = true
-                sock.bind(InetSocketAddress(tuyaUdpPort))
-                sock.soTimeout = (timeoutMs / 2).coerceAtLeast(500)
-                val buf = ByteArray(2048)
-                val pkt = DatagramPacket(buf, buf.size)
-                sock.receive(pkt)
-                val host = pkt.address?.hostAddress.orEmpty()
-                val parsed = parseTuyaUdpFrame(pkt.data, pkt.length)
-                val gwId = parsed?.optString("gwId").orEmpty().ifEmpty { host }
-                if (host.isNotEmpty() && seenHosts.add("tuya:$gwId")) {
-                    val dev = SmartHomeDevice(
-                        id = "tuya-${gwId.takeLast(8)}",
-                        name = "Tuya LAN ($gwId)",
-                        provider = "tuya_cloud",
-                        deviceType = "switch",
-                        host = host,
-                        remoteDeviceId = gwId,
-                        online = true,
-                        lastStatusText = "Tuya UDP Broadcast erkannt",
-                        updatedAt = nowStamp(),
-                    )
-                    discovered.add(dev)
-                    logger.log("Tuya UDP-Gerät erkannt: gwId=$gwId @ $host", "INFO", "IOT")
+        // 2) Tuya Local UDP broadcast packet listener (0x000055AA magic frame on UDP 6666 / 6667)
+        val tuyaPorts = if (tuyaUdpPort == 6666) listOf(6666, 6667) else listOf(tuyaUdpPort)
+        val perPortMs = (timeoutMs / 2 / tuyaPorts.size).coerceAtLeast(450)
+        for (port in tuyaPorts) {
+            runCatching {
+                DatagramSocket(null).use { sock ->
+                    sock.reuseAddress = true
+                    sock.bind(InetSocketAddress(port))
+                    sock.soTimeout = perPortMs.coerceAtMost(600)
+                    val deadline = System.currentTimeMillis() + perPortMs
+                    val buf = ByteArray(2048)
+                    while (System.currentTimeMillis() < deadline) {
+                        val pkt = DatagramPacket(buf, buf.size)
+                        try {
+                            sock.receive(pkt)
+                        } catch (_: Exception) {
+                            break
+                        }
+                        val host = pkt.address?.hostAddress.orEmpty()
+                        val parsed = parseTuyaUdpFrame(pkt.data, pkt.length)
+                        val gwId = parsed?.optString("gwId").orEmpty().ifEmpty { host }
+                        if (host.isNotEmpty() && seenHosts.add("tuya:$gwId")) {
+                            val dev = SmartHomeDevice(
+                                id = "tuya-${gwId.takeLast(8)}",
+                                name = "Tuya LAN ($gwId)",
+                                provider = "tuya_cloud",
+                                deviceType = "switch",
+                                host = host,
+                                remoteDeviceId = gwId,
+                                online = true,
+                                lastStatusText = "Tuya UDP:$port erkannt",
+                                updatedAt = nowStamp(),
+                            )
+                            discovered.add(dev)
+                            logger.log("Tuya UDP-Gerät erkannt (Port $port): gwId=$gwId @ $host", "INFO", "IOT")
+                        }
+                    }
                 }
             }
         }
@@ -352,12 +390,18 @@ class SmartHomeManager(
             "IOT",
         )
 
-        val statusSummary = when (dev.provider) {
-            "ewelink_diy" -> executeEwelinkDiy(dev, action, desiredPower, desiredBrightness)
-            "ewelink_cloud" -> executeEwelinkCloud(dev, action, desiredPower, desiredBrightness, desiredTemp)
-            "tuya_cloud" -> executeTuyaCloud(dev, action, desiredPower, desiredBrightness, desiredTemp)
-            "alexa_routine" -> executeAlexaRoutine(dev)
-            else -> executeHttpIot(dev, desiredPower, desiredBrightness, desiredTemp)
+        val statusSummary = try {
+            when (dev.provider) {
+                "ewelink_diy" -> executeEwelinkDiy(dev, action, desiredPower, desiredBrightness)
+                "ewelink_cloud" -> executeEwelinkCloud(dev, action, desiredPower, desiredBrightness, desiredTemp)
+                "tuya_cloud" -> executeTuyaCloud(dev, action, desiredPower, desiredBrightness, desiredTemp)
+                "alexa_routine" -> executeAlexaRoutine(dev)
+                else -> executeHttpIot(dev, desiredPower, desiredBrightness, desiredTemp)
+            }
+        } catch (e: Exception) {
+            val offlineMsg = "Offline / Fehler: ${(e.message ?: "Nicht erreichbar").take(90)}"
+            saveDevice(dev.copy(online = false, lastStatusText = offlineMsg, updatedAt = nowStamp()))
+            throw e
         }
 
         val updated = dev.copy(
@@ -378,11 +422,17 @@ class SmartHomeManager(
         val dev = getDevice(deviceId)
             ?: throw IllegalArgumentException("Smart-Home Gerät nicht gefunden: $deviceId")
 
-        val refreshed = when (dev.provider) {
-            "ewelink_diy" -> refreshEwelinkDiy(dev)
-            "ewelink_cloud" -> refreshEwelinkCloud(dev)
-            "tuya_cloud" -> refreshTuyaCloud(dev)
-            else -> refreshHttpIot(dev)
+        val refreshed = try {
+            when (dev.provider) {
+                "ewelink_diy" -> refreshEwelinkDiy(dev)
+                "ewelink_cloud" -> refreshEwelinkCloud(dev)
+                "tuya_cloud" -> refreshTuyaCloud(dev)
+                else -> refreshHttpIot(dev)
+            }
+        } catch (e: Exception) {
+            val offlineMsg = "Sync fehlgeschlagen: ${(e.message ?: "Nicht erreichbar").take(90)}"
+            saveDevice(dev.copy(online = false, lastStatusText = offlineMsg, updatedAt = nowStamp()))
+            throw e
         }
         return saveDevice(refreshed)
     }
@@ -586,7 +636,8 @@ class SmartHomeManager(
                 commands.put(JSONObject().put("code", "temp_set").put("value", (targetTemp * 10).toInt()))
             }
             else -> {
-                commands.put(JSONObject().put("code", "switch_1").put("value", powerOn))
+                val dpCode = dev.tuyaSwitchCode.ifBlank { "switch_1" }
+                commands.put(JSONObject().put("code", dpCode).put("value", powerOn))
             }
         }
         val bodyStr = JSONObject().put("commands", commands).toString()
@@ -633,12 +684,17 @@ class SmartHomeManager(
         var bright = dev.brightness
         var tSet = dev.targetTemp
         var tCur = dev.currentTemp
+        var detectedSwitchCode = dev.tuyaSwitchCode
         val arr = resp.optJSONArray("result")
         if (arr != null) {
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
-                when (item.optString("code")) {
-                    "switch", "switch_1", "switch_led" -> pwr = item.optBoolean("value", pwr)
+                val code = item.optString("code")
+                when (code) {
+                    "switch", "switch_1", "switch_led" -> {
+                        pwr = item.optBoolean("value", pwr)
+                        detectedSwitchCode = code
+                    }
                     "bright_value_v2" -> bright = (item.optInt("value", bright * 10) / 10).coerceIn(0, 100)
                     "bright_value" -> bright = (item.optInt("value", 255) * 100 / 255).coerceIn(0, 100)
                     "temp_set" -> tSet = item.optInt("value", 210) / 10.0
@@ -651,6 +707,7 @@ class SmartHomeManager(
             brightness = bright,
             targetTemp = tSet,
             currentTemp = tCur,
+            tuyaSwitchCode = detectedSwitchCode,
             online = true,
             lastStatusText = "Tuya Sync (${if (pwr) "AN" else "AUS"})",
             updatedAt = nowStamp(),
@@ -709,6 +766,15 @@ class SmartHomeManager(
 
     // ---- 5) Universal HTTP/REST IoT (Shelly, Tasmota, ESPHome, Home Assistant) ----
 
+    private fun httpIotAuthHeaders(): Map<String, String> {
+        val haToken = credentials.homeAssistantToken.trim()
+        return if (haToken.isNotEmpty()) {
+            mapOf("Authorization" to "Bearer $haToken")
+        } else {
+            emptyMap()
+        }
+    }
+
     private fun executeHttpIot(
         dev: SmartHomeDevice,
         powerOn: Boolean,
@@ -726,6 +792,7 @@ class SmartHomeManager(
             .replace("{on}", powerOn.toString())
             .replace("{brightness}", brightness.toString())
             .replace("{temp}", targetTemp.toString())
+            .replace("{entity_id}", dev.remoteDeviceId.trim())
 
         val isPost = !resolvedUrl.contains("?") && (resolvedUrl.contains("/api/") || resolvedUrl.contains("/webhook/"))
         val body = if (isPost) {
@@ -734,11 +801,16 @@ class SmartHomeManager(
                 .put("powerOn", powerOn)
                 .put("brightness", brightness)
                 .put("targetTemp", targetTemp)
+                .apply {
+                    if (dev.remoteDeviceId.isNotBlank()) {
+                        put("entity_id", dev.remoteDeviceId.trim())
+                    }
+                }
                 .toString()
         } else {
             null
         }
-        val code = httpRawStatus(if (isPost) "POST" else "GET", resolvedUrl, body)
+        val code = httpRawStatus(if (isPost) "POST" else "GET", resolvedUrl, body, httpIotAuthHeaders())
         if (code !in 200..299) {
             throw IllegalStateException("HTTP-IoT antwortete mit HTTP $code")
         }
@@ -751,7 +823,7 @@ class SmartHomeManager(
             dev.host.isNotBlank() -> "http://${dev.host.trim()}/rpc/Switch.GetStatus?id=0"
             else -> return dev
         }
-        val json = httpJsonRequest("GET", url, emptyMap(), null)
+        val json = httpJsonRequest("GET", url, httpIotAuthHeaders(), null)
         val pwr = when {
             json.has("output") -> json.optBoolean("output", dev.powerOn)
             json.has("ison") -> json.optBoolean("ison", dev.powerOn)
@@ -788,44 +860,58 @@ class SmartHomeManager(
             connectTimeout = 7000
             readTimeout = 8000
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "NestHubCustomOS-SmartHome/1.6")
+            setRequestProperty("User-Agent", "NestHubCustomOS-SmartHome/1.9")
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
             if (body != null) {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
         }
-        if (body != null) {
-            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        try {
+            if (body != null) {
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                throw IllegalStateException("HTTP $code von $urlStr: ${text.take(160)}")
+            }
+            return if (text.trim().startsWith("{")) JSONObject(text) else JSONObject().put("error", 0).put("raw", text)
+        } finally {
+            conn.disconnect()
         }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-        if (code !in 200..299) {
-            throw IllegalStateException("HTTP $code von $urlStr: ${text.take(160)}")
-        }
-        return if (text.trim().startsWith("{")) JSONObject(text) else JSONObject().put("error", 0).put("raw", text)
     }
 
-    private fun httpRawStatus(method: String, urlStr: String, body: String?): Int {
+    private fun httpRawStatus(
+        method: String,
+        urlStr: String,
+        body: String?,
+        headers: Map<String, String> = emptyMap(),
+    ): Int {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 7000
             readTimeout = 8000
-            setRequestProperty("User-Agent", "NestHubCustomOS-SmartHome/1.6")
+            setRequestProperty("User-Agent", "NestHubCustomOS-SmartHome/1.9")
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
             if (body != null) {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
         }
-        if (body != null) {
-            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        try {
+            if (body != null) {
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            runCatching {
+                (if (code in 200..299) conn.inputStream else conn.errorStream)?.close()
+            }
+            return code
+        } finally {
+            conn.disconnect()
         }
-        val code = conn.responseCode
-        runCatching {
-            (if (code in 200..299) conn.inputStream else conn.errorStream)?.close()
-        }
-        return code
     }
 
     private fun normalizeHostPort(rawHost: String, defaultPort: Int): String {

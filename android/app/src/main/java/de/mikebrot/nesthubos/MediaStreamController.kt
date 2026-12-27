@@ -179,6 +179,18 @@ class MediaStreamController(
         return next
     }
 
+    fun reloadFromDisk(): MediaPlayerState {
+        val reloaded = loadFromDisk()
+        val notify: List<(MediaPlayerState) -> Unit>
+        synchronized(lock) {
+            state = reloaded.copy(revision = state.revision + 1L)
+            notify = listeners.toList()
+        }
+        logger.log("Media-Status neu von Disk geladen.", "INFO", "MEDIA")
+        notify.forEach { runCatching { it(state) } }
+        return state
+    }
+
     private fun loadFromDisk(): MediaPlayerState {
         synchronized(lock) {
             if (!stateFile.exists()) return MediaPlayerState()
@@ -228,10 +240,10 @@ class MediaStreamController(
                 url = "https://www.youtube.com/watch?v=jfKfPfyJRdk",
             ),
             MediaPreset(
-                id = "yt-music",
-                title = "YouTube Music Web-Player",
-                category = "ytmusic",
-                url = "https://music.youtube.com/",
+                id = "radio-dlf-nova",
+                title = "Deutschlandfunk Nova (MP3 Stream)",
+                category = "webradio",
+                url = "https://st03.sslstream.dlf.de/dlf/03/128/mp3/stream.mp3",
             ),
         )
 

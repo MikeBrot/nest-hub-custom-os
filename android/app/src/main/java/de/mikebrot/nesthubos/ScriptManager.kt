@@ -101,6 +101,10 @@ class ScriptManager(
     @Volatile
     private var scripts: List<UserScript> = loadFromDisk()
 
+    @Volatile
+    var revision: Long = 1L
+        private set
+
     fun listScripts(): List<UserScript> = scripts
 
     fun getScript(id: String): UserScript? = scripts.firstOrNull { it.id == id }
@@ -134,6 +138,7 @@ class ScriptManager(
             }
             saveToDiskLocked(updatedList)
             scripts = updatedList
+            revision += 1L
             notifyList = listeners.toList()
         }
         logger.log("Skript gespeichert: '${clean.name}' (${clean.type}, Trigger=${clean.trigger}).", "INFO", "SCRIPT")
@@ -152,6 +157,7 @@ class ScriptManager(
             if (removed) {
                 saveToDiskLocked(updatedList)
                 scripts = updatedList
+                revision += 1L
             }
             notifyList = listeners.toList()
         }
@@ -204,6 +210,7 @@ class ScriptManager(
             }
             saveToDiskLocked(updatedList)
             scripts = updatedList
+            revision += 1L
             notifyList = listeners.toList()
         }
         notifyList.forEach { runCatching { it(updatedList) } }
@@ -388,6 +395,19 @@ class ScriptManager(
             }
         }
         return proc.waitFor()
+    }
+
+    fun reloadFromDisk(): List<UserScript> {
+        val reloaded = loadFromDisk()
+        val notifyList: List<(List<UserScript>) -> Unit>
+        synchronized(lock) {
+            scripts = reloaded
+            revision += 1L
+            notifyList = listeners.toList()
+        }
+        logger.log("Skripte neu von Disk geladen (${reloaded.size} Einträge).", "INFO", "SCRIPT")
+        notifyList.forEach { runCatching { it(reloaded) } }
+        return reloaded
     }
 
     private fun loadFromDisk(): List<UserScript> {

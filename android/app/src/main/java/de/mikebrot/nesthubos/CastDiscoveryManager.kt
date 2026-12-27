@@ -40,10 +40,16 @@ class CastDiscoveryManager(
 
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    private val resolveQueue = java.util.concurrent.ConcurrentLinkedQueue<NsdServiceInfo>()
+    private val resolveInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var activeCallback: ((List<DiscoveredCastDevice>) -> Unit)? = null
 
     fun startDiscovery(onDevicesChanged: (List<DiscoveredCastDevice>) -> Unit) {
         stopDiscovery()
         devices.clear()
+        resolveQueue.clear()
+        resolveInFlight.set(false)
+        activeCallback = onDevicesChanged
 
         try {
             multicastLock = wifiManager?.createMulticastLock("nesthub-mdns-lock")?.apply {
@@ -63,35 +69,8 @@ class CastDiscoveryManager(
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (!serviceInfo.serviceType.contains("_googlecast")) return
-                @Suppress("DEPRECATION")
-                nsdManager.resolveService(
-                    serviceInfo,
-                    object : NsdManager.ResolveListener {
-                        override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
-                            logger.log("Resolve fehlgeschlagen (${info.serviceName}, Code=$errorCode).", "WARN", "NSD")
-                        }
-
-                        override fun onServiceResolved(resolved: NsdServiceInfo) {
-                            @Suppress("DEPRECATION")
-                            val hostAddr = resolved.host?.hostAddress ?: return
-                            val attrs = resolved.attributes
-                            val fn = attrs["fn"]?.toString(Charsets.UTF_8) ?: resolved.serviceName
-                            val md = attrs["md"]?.toString(Charsets.UTF_8) ?: "Google Cast"
-                            val id = attrs["id"]?.toString(Charsets.UTF_8) ?: hostAddr
-
-                            val device = DiscoveredCastDevice(
-                                friendlyName = fn,
-                                modelName = md,
-                                host = hostAddr,
-                                port = resolved.port.takeIf { it > 0 } ?: 8009,
-                                deviceId = id,
-                            )
-                            devices["$hostAddr:${device.port}"] = device
-                            logger.log("Cast-Gerät gefunden: $device", "INFO", "NSD")
-                            onDevicesChanged(devices.values.sortedByDescending { it.isNestHub })
-                        }
-                    },
-                )
+                resolveQueue.offer(serviceInfo)
+                drainResolveQueue()
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
@@ -116,7 +95,57 @@ class CastDiscoveryManager(
         nsdManager.discoverServices("_googlecast._tcp.", NsdManager.PROTOCOL_DNS_SD, listener)
     }
 
+    private fun drainResolveQueue() {
+        if (!resolveInFlight.compareAndSet(false, true)) return
+        val next = resolveQueue.poll()
+        if (next == null) {
+            resolveInFlight.set(false)
+            return
+        }
+        @Suppress("DEPRECATION")
+        nsdManager.resolveService(
+            next,
+            object : NsdManager.ResolveListener {
+                override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
+                    logger.log("Resolve fehlgeschlagen (${info.serviceName}, Code=$errorCode).", "WARN", "NSD")
+                    resolveInFlight.set(false)
+                    drainResolveQueue()
+                }
+
+                override fun onServiceResolved(resolved: NsdServiceInfo) {
+                    try {
+                        @Suppress("DEPRECATION")
+                        val hostAddr = resolved.host?.hostAddress
+                        if (hostAddr != null) {
+                            val attrs = resolved.attributes
+                            val fn = attrs["fn"]?.toString(Charsets.UTF_8) ?: resolved.serviceName
+                            val md = attrs["md"]?.toString(Charsets.UTF_8) ?: "Google Cast"
+                            val id = attrs["id"]?.toString(Charsets.UTF_8) ?: hostAddr
+
+                            val device = DiscoveredCastDevice(
+                                friendlyName = fn,
+                                modelName = md,
+                                host = hostAddr,
+                                port = resolved.port.takeIf { it > 0 } ?: 8009,
+                                deviceId = id,
+                            )
+                            devices["$hostAddr:${device.port}"] = device
+                            logger.log("Cast-Gerät gefunden: $device", "INFO", "NSD")
+                            activeCallback?.invoke(devices.values.sortedByDescending { it.isNestHub })
+                        }
+                    } finally {
+                        resolveInFlight.set(false)
+                        drainResolveQueue()
+                    }
+                }
+            },
+        )
+    }
+
     fun stopDiscovery() {
+        activeCallback = null
+        resolveQueue.clear()
+        resolveInFlight.set(false)
         discoveryListener?.let {
             try {
                 nsdManager.stopServiceDiscovery(it)

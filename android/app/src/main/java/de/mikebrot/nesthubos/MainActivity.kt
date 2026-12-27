@@ -178,6 +178,8 @@ class MainActivity : AppCompatActivity() {
 
     private var muted = false
     private var latestApkUrl: String? = null
+    private var latestApkSha256Url: String? = null
+    private var selectedBackupTreeUri: Uri? = null
     private var editingWidgetId: String? = null
     private var editingScriptId: String? = null
     private var editingIotId: String? = null
@@ -224,10 +226,15 @@ class MainActivity : AppCompatActivity() {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
                 )
             }
+            selectedBackupTreeUri = uri
             val resolvedDir = resolveTreeUriToWritableDir(uri)
             etBackupDir.setText(resolvedDir.absolutePath)
-            appState.logStore.log("Backup-Ordner über File-Picker gewählt: ${resolvedDir.absolutePath}", "INFO", "BACKUP")
-            toast("Backup-Ordner gesetzt: ${resolvedDir.name}")
+            appState.logStore.log(
+                "Backup-Ordner über SAF gewählt (URI=$uri · lokaler Arbeitsordner=${resolvedDir.absolutePath}).",
+                "INFO",
+                "BACKUP",
+            )
+            toast("SAF-Backup-Ziel gesetzt (Export direkt in gewählten Ordner aktiv)")
             refreshBackupList()
         }
     }
@@ -355,7 +362,12 @@ class MainActivity : AppCompatActivity() {
         setupListeners()
         setupV17DualLauncherAndExtras()
         setupV18SchedulesAndRestore()
-        runCatching { startService(Intent(this, DualLauncherService::class.java)) }
+        runCatching {
+            androidx.core.content.ContextCompat.startForegroundService(
+                this,
+                Intent(this, DualLauncherService::class.java),
+            )
+        }
         svLandscapeNavRail?.visibility = if (landscapeRailVisible) View.VISIBLE else View.GONE
 
         selectView(activeTabIndex.coerceIn(0, 9))
@@ -1821,11 +1833,23 @@ class MainActivity : AppCompatActivity() {
                 BackupResult(false, "", "", 0L, "", emptyList(), "Fehler: ${e.message}")
             }
 
+            var safExportNote = ""
+            if (result.success && result.filePath.isNotBlank()) {
+                val treeUri = selectedBackupTreeUri
+                if (treeUri != null) {
+                    val exported = exportFileToSafTree(File(result.filePath), treeUri)
+                    if (exported != null) {
+                        safExportNote = " · SAF-Export ✓"
+                        appState.logStore.log("Backup per SAF in gewählten Ordner exportiert: $exported", "INFO", "BACKUP")
+                    }
+                }
+            }
+
             runOnUiThread {
                 btnStartBackup.isEnabled = true
                 pbBackup.progress = if (result.success) 100 else 0
                 tvBackupStatus.text = if (result.success) {
-                    "Fertig (100%): ${result.fileName} (${formatBytes(result.sizeBytes)})"
+                    "Fertig (100%): ${result.fileName} (${formatBytes(result.sizeBytes)})$safExportNote"
                 } else {
                     result.detail
                 }
@@ -2152,6 +2176,7 @@ class MainActivity : AppCompatActivity() {
         appState.bgExecutor.execute {
             val res = appState.updater.checkForUpdates()
             latestApkUrl = res.apkDownloadUrl
+            latestApkSha256Url = res.apkSha256Url
             runOnUiThread {
                 tvRemoteCommit.text = if (res.remoteSha.isNotEmpty()) {
                     "Remote Commit (main): ${res.remoteSha.take(12)} — ${res.remoteMessage}"
@@ -2170,12 +2195,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun onDownloadOrOpenUpdate() {
         val apkUrl = latestApkUrl
+        val shaUrl = latestApkSha256Url
         if (!apkUrl.isNullOrBlank()) {
             appState.bgExecutor.execute {
                 try {
-                    appState.updater.downloadAndPromptInstall(this, apkUrl)
+                    appState.updater.downloadAndPromptInstall(this, apkUrl, shaUrl)
                 } catch (e: Exception) {
-                    appState.logStore.log("APK-Download fehlgeschlagen: ${e.message}", "ERROR", "UPDATER")
+                    val errMsg = "APK-Update fehlgeschlagen: ${e.message}"
+                    appState.logStore.log(errMsg, "ERROR", "UPDATER")
+                    runOnUiThread { toast(errMsg) }
                 }
             }
         } else {
@@ -2894,7 +2922,7 @@ class MainActivity : AppCompatActivity() {
         appState.bgExecutor.execute {
             val res = appState.backupManager.restoreFromZipSnapshot(zipFile)
             if (res.success) {
-                appState.reloadLayoutAfterRestore()
+                appState.reloadAllManagersAfterRestore()
             }
             runOnUiThread {
                 toast(res.detail)
@@ -2903,9 +2931,38 @@ class MainActivity : AppCompatActivity() {
                     refreshPresetSpinner()
                     refreshEditorIotSpinner()
                     renderEditorWidgetList(appState.layoutStore.getLayout())
+                    refreshScriptSpinners(appState.scriptManager.listScripts())
+                    renderIotDevices(appState.smartHomeManager.listDevices())
+                    renderSchedulesList(appState.scheduleManager.listSchedules())
+                    setupSmartHomeAndAiControls()
                 }
             }
         }
+    }
+
+    private fun exportFileToSafTree(sourceFile: File, treeUri: Uri): Uri? {
+        if (!sourceFile.exists() || !sourceFile.isFile) return null
+        return runCatching {
+            val treeDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+            val mime = when {
+                sourceFile.name.endsWith(".zip", ignoreCase = true) -> "application/zip"
+                sourceFile.name.endsWith(".gz", ignoreCase = true) -> "application/gzip"
+                else -> "application/octet-stream"
+            }
+            val createdUri = android.provider.DocumentsContract.createDocument(
+                contentResolver,
+                parentDocUri,
+                mime,
+                sourceFile.name,
+            ) ?: return null
+            contentResolver.openOutputStream(createdUri)?.use { out ->
+                sourceFile.inputStream().use { input -> input.copyTo(out) }
+            } ?: return null
+            createdUri
+        }.onFailure { e ->
+            appState.logStore.log("SAF-Export fehlgeschlagen: ${e.message}", "WARN", "BACKUP")
+        }.getOrNull()
     }
 
     private fun showContextualHelpTip(key: String) {
@@ -2991,7 +3048,7 @@ class MainActivity : AppCompatActivity() {
             val candidate = File(android.os.Environment.getExternalStorageDirectory(), rel)
             if (candidate.exists() && candidate.canWrite()) return candidate
         }
-        // Fallback into app-scoped external storage subfolder mirroring chosen folder name
+        // App-scoped staging directory; final backups are mirrored into the SAF DocumentTree URI via exportFileToSafTree().
         val folderName = docId.substringAfterLast(':').substringAfterLast('/').replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "backups" }
         return File(appState.backupDir, folderName).apply { mkdirs() }
     }
@@ -3018,6 +3075,12 @@ class MainActivity : AppCompatActivity() {
             appState.discoveryManager.stopDiscovery()
             appState.castClient.disconnect()
             appState.dashHubServer.stop()
+            appState.scheduleManager.stop()
+            runCatching {
+                startService(
+                    Intent(this, DualLauncherService::class.java).setAction(DualLauncherService.ACTION_STOP_SERVICE),
+                )
+            }
             appState.startupInitialized.set(false)
         }
         super.onDestroy()

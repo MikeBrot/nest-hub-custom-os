@@ -45,25 +45,31 @@ pytest -v
 - `tests/test_nest_hub_os.py` — Automatisierte Tests für alle Module
 - `android/` — Native Android-App (Kotlin, Cast V2 TLS / DashCast, mDNS/NSD, DashHub-HTTP-Server, GitHub-Updater & Live-`debug.log`)
 
-## Android-App (APK — `v1.8.0`)
+## Android-App (APK — `v1.9.0`)
 
-Unter `android/` befindet sich die native Android-Implementierung (`de.mikebrot.nesthubos`, **`v1.8.0`**, Android 8.0+ / API 26–35) mit **automatischem Zeitplan-Scheduler**, **`.zip`-Snapshot-Wiederherstellung**, **App-Drawer `📌 Pin` direkt als Launcher-Kachel**, **modularem Dual-Launcher-System (Nest Hub Original ↔ Custom OS ohne Neustart)** sowie allen Funktionen aus `v1.0.0`–`v1.7.0`:
+Unter `android/` befindet sich die native Android-Implementierung (`de.mikebrot.nesthubos`, **`v1.9.0`**, Android 8.0+ / API 26–35) — überarbeitet auf vollständig reale, geprüfte Laufzeitfunktionen ohne Platzhalter:
 
-- **App-Drawer `📌 Pin` direkt auf den Launcher (`v1.8.0`, `app_shortcut`):**
-  - Jede lokal über den `PackageManager` erkannte Android-App kann im App-Drawer per **`📌 Pin`** als eigene Kachel auf die aktive Launcher-Seite gepinnt und direkt vom Nest Hub aus gestartet werden (`/api/apps/launch`)
-- **Snapshot-Wiederherstellung aus `.zip` (`v1.8.0`, `NestHubBackupManager.restoreFromZipSnapshot`):**
-  - Sichert und stellt alle Custom-OS-Konfigurationen (`dashboard_layout.json`, `layout_presets.json`, `scripts.json`, `schedules.json`, `smarthome_devices.json`, `ai_config.json`, `dual_launcher.json`) direkt aus einem Backup-ZIP per nativem File-Picker wieder her — inkl. sofortigem Live-Reload auf das Dashboard
-- **Automatische Zeitpläne / Scheduler (`v1.8.0`, `ScheduleManager` + `/api/schedules`):**
-  - Zeitgesteuerte Routinen (Uhrzeit `HH:mm`, Täglich / Mo–Fr / Sa–So) für Preset-Wechsel, Dual-Launcher-Wechsel (z. B. Nachtmodus), Skripte/Makros, Tuya/eWeLink-Geräte, Webradio/Media, lokale KI-Briefings oder automatische WLAN-OS-Snapshots (inkl. `▶`-Soforttest)
-- **Dual-Launcher-Modus, Software-Home-Taste, Preset-Editor, SAF File-Picker & `ⓘ` Kontext-Hilfe (`v1.7.0`):**
-  - `DualLauncherManager` / `DualLauncherService` / `DualLauncherHomeAlias` (`/api/launcher/switch`), Android-Navigationsleiste (`◀ Zurück · ● Home · ■ Apps`), `LocalAppDrawerManager`, `LayoutPresetManager`, nativer `OpenDocumentTree`/`OpenDocument` File-Picker, `ⓘ` Info-Buttons mit kopierbaren Code-Schnipseln und Tuya/eWeLink Direkt-Kacheln im Tile-Editor
-- **Vollständig enthaltene Features aus `v1.0`–`v1.6`:**
-  - Dynamischer Multi-Page-Launcher (Swipe-Gesten, `⚙` Overlay, `✎` Direkt-Bearbeitung), **Vollbild-Landscape-Vorschau (`✕`)**, **Web-/Mini-Player** (YouTube, YouTube Music, Webradio, Cast Media Receiver `CC1AD845`), **Smart-Home** (Tuya, eWeLink, Alexa, HTTP-IoT), **Lokale KI (Ollama / OpenAI) & 3D-Avatar**, **Mehrfachselektierung**, **3-Balken-Navigationsleiste (`☰`)**, **`? Hilfe`**, **WLAN-OS-Backup**, **Skript-/Makro-Engine**, **Berechtigungsmanagement** & **GitHub Update-Center**
+- **Verifizierter Snapshot-Restore & echter SAF-Export (`v1.9.0`):**
+  - `NestHubBackupManager.restoreFromZipSnapshot` prüft vor dem Schreiben Dateigröße, JSON-Syntax und SHA-256-Prüfsummen aus `manifest.json` (inkl. `media_state.json`) und lädt anschließend über `reloadAllManagersAfterRestore()` **alle** Manager (Layout, Presets, Skripte, Zeitpläne, Smart-Home, KI, Dual-Launcher, Media) live neu
+  - Backups werden bei gewähltem Android-SAF-Ordner über `DocumentsContract.createDocument` direkt in den ausgewählten Zielordner exportiert
+- **Echter Android Foreground-Service & Cast-V2-Mediensteuerung (`v1.9.0`):**
+  - `DualLauncherService` läuft als echter Foreground-Service (`dataSync`) mit Status-Benachrichtigung & Direkt-Umschalt-Aktionen, damit DashHub-Server, Keep-Alive und Zeitpläne auch unter Android 8–15 stabil weiterlaufen
+  - `NestHubCastClient` parst `MEDIA_STATUS` (`mediaSessionId`, `playerState`, Titel), unterstützt echte Cast-Steuerung (`PLAY`/`PAUSE`/`STOP`/`SEEK` via `/api/cast/media`) und meldet Verbindungsabbrüche sauber an die UI zurück
+  - `CastDiscoveryManager` serialisiert `NsdManager.resolveService`-Aufrufe über eine Queue (verhindert `FAILURE_ALREADY_ACTIVE` bei mehreren Cast-Geräten im WLAN)
+- **HTTP-`Range`-Streaming, Live-App-Drawer, 3D-Avatar-Stile & `/health`-Sync (`v1.9.0`):**
+  - `/local-media/<token>` streamt lokale Video-/Audiodateien chunked mit `206 Partial Content` & `Accept-Ranges: bytes` (kein RAM-Überlauf, volles Video-Seeking)
+  - Der Nest-Hub-App-Drawer lädt real `/api/apps` inkl. Live-Filter; `showSoftwareNavBar` steuert die Navigationsleiste live; `animate3dAvatar()` rendert drei eigenständige Stile (`holo_core`, `cyber_orb`, `assistant_face`)
+  - Leichtgewichtiges Revisions-Polling über `/health` statt 5 paralleler Voll-Requests, `DELETE` in CORS-Preflight erlaubt
+- **Smart-Home & SHA-256-verifizierter GitHub-Updater (`v1.9.0`):**
+  - Tuya-UDP-Discovery liest mehrere Geräte über Ports `6666`/`6667`, merkt sich erkannte Tuya-DP-Codes (`switch`/`switch_1`/`switch_led`), markiert nicht erreichbare Geräte real als `online = false` und unterstützt Home-Assistant-Bearer-Tokens bei `http_iot`
+  - `GitHubUpdater` vergleicht SemVer-Release-Tags, prüft HTTP-Status & `.sha256`-Prüfsummen der APK sowie die Installations-Berechtigung (`canRequestPackageInstalls`)
+- **Vollständig enthaltene Features aus `v1.0`–`v1.8`:**
+  - App-Drawer `📌 Pin` auf den Launcher (`app_shortcut`), automatische Zeitpläne (`ScheduleManager`), Dual-Launcher (`Nest Hub Original` ↔ `Custom OS`), Preset-Editor, Multi-Page-Launcher, Vollbild-Landscape-Vorschau, Web-/Mini-Player, lokale KI (Ollama / OpenAI), Skript-/Makro-Engine & Offline-Handbuch
 
 ### APK direkt herunterladen
 
-- **Signierte Android-APK (`v1.8.0` — App-Pin, Snapshot-Restore, Zeitpläne, Dual-Launcher, Smart-Home & KI):** [`releases/nest-hub-custom-os-v1.8.0.apk`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.8.0.apk)
-- **Ältere Versionen:** [`v1.7.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.7.0.apk) · [`v1.6.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.6.0.apk) · [`v1.4.5`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.4.5.apk) · [`v1.4.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.4.0.apk) · [`v1.2.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.2.0.apk) · [`v1.1.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.1.0.apk) · [`v1.0.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.0.0.apk)
+- **Signierte Android-APK (`v1.9.0` — Foreground-Service, Range-Streaming, Verifizierter Restore, Cast-Media, Smart-Home & SHA-256-Updater):** [`releases/nest-hub-custom-os-v1.9.0.apk`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.9.0.apk)
+- **Ältere Versionen:** [`v1.8.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.8.0.apk) · [`v1.7.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.7.0.apk) · [`v1.6.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.6.0.apk) · [`v1.4.5`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.4.5.apk) · [`v1.4.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.4.0.apk) · [`v1.2.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.2.0.apk) · [`v1.1.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.1.0.apk) · [`v1.0.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.0.0.apk)
 
 ### APK selbst bauen
 

@@ -238,6 +238,19 @@ class ScheduleManager(
         return arr
     }
 
+    fun reloadFromDisk(): List<AutomationSchedule> {
+        val reloaded = loadFromDisk()
+        val notify: List<(List<AutomationSchedule>) -> Unit>
+        synchronized(lock) {
+            schedules = reloaded
+            lastTriggeredMinuteById.clear()
+            notify = listeners.toList()
+        }
+        logger.log("Zeitpläne neu von Disk geladen (${reloaded.size} Einträge).", "INFO", "SCHEDULER")
+        notify.forEach { runCatching { it(reloaded) } }
+        return reloaded
+    }
+
     private fun loadFromDisk(): List<AutomationSchedule> {
         synchronized(lock) {
             if (!schedulesFile.exists()) {

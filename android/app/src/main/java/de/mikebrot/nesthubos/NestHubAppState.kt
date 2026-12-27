@@ -25,7 +25,11 @@ class NestHubAppState private constructor(appContext: Context) {
     val bgExecutor: ExecutorService = Executors.newCachedThreadPool()
     val logStore = DebugLogStore(File(context.filesDir, "debug.log"))
     val layoutStore = DashboardLayoutStore(File(context.filesDir, "dashboard_layout.json"), logStore)
-    val castClient = NestHubCastClient(logStore)
+    val castClient = NestHubCastClient(logStore).also { client ->
+        client.onConnectionLost = { _ ->
+            uiCallbacks?.onCastConnectionChanged(false, "")
+        }
+    }
     val discoveryManager = CastDiscoveryManager(context, logStore)
     val updater = GitHubUpdater(logStore)
     val diagnostics = DiagnosticsRunner(logStore)
@@ -278,10 +282,22 @@ class NestHubAppState private constructor(appContext: Context) {
     }
 
     fun reloadLayoutAfterRestore() {
+        reloadAllManagersAfterRestore()
+    }
+
+    fun reloadAllManagersAfterRestore() {
         val layoutFile = File(context.filesDir, "dashboard_layout.json")
         if (layoutFile.exists()) {
             runCatching { layoutStore.replaceFromJson(layoutFile.readText(Charsets.UTF_8)) }
         }
+        runCatching { presetManager.reloadFromDisk() }
+        runCatching { scriptManager.reloadFromDisk() }
+        runCatching { scheduleManager.reloadFromDisk() }
+        runCatching { smartHomeManager.reloadFromDisk() }
+        runCatching { aiManager.reloadFromDisk() }
+        runCatching { dualLauncherManager.reloadFromDisk() }
+        runCatching { mediaController.reloadFromDisk() }
+        logStore.log("Alle Custom-OS-Manager nach Snapshot-Restore live neu geladen.", "INFO", "BACKUP")
     }
 
     val dashHubServer: DashHubHttpServer = DashHubHttpServer(
@@ -297,6 +313,7 @@ class NestHubAppState private constructor(appContext: Context) {
         appDrawerManager = appDrawerManager,
         localMediaFileProvider = { token -> resolvePickedLocalFile(token) },
         scheduleManager = scheduleManager,
+        castClient = castClient,
     )
 
     private fun buildAndroidStats(): JSONObject {

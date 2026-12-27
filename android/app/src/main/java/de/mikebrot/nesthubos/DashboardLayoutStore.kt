@@ -170,7 +170,7 @@ data class DashboardLayoutConfig(
             DashboardWidget("w-net", "network", "NETZWERK (LAN)", "DashHub Android Server", "#3FB950", 1, 1, icon = "📡"),
             DashboardWidget("w-mem", "memory", "SPEICHER (APP JVM)", "Live /api/stats", "#58A6FF", 1, 1, icon = "🧠"),
             DashboardWidget("w-bat", "battery", "AKKU / STATUS", "Android Host", "#D29922", 1, 1, icon = "🔋"),
-            DashboardWidget("w-mode", "status", "LAUNCHER v1.6", "Swipe · Player · IoT · KI", "#A371F7", 1, 1, icon = "✨", borderStyle = "glass"),
+            DashboardWidget("w-mode", "status", "LAUNCHER v1.9", "Swipe · Player · IoT · KI", "#A371F7", 1, 1, icon = "✨", borderStyle = "glass"),
         )
 
         fun fromJson(obj: JSONObject): DashboardLayoutConfig {

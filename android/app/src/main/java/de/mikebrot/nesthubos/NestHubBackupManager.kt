@@ -104,6 +104,8 @@ class NestHubBackupManager(
 
     /**
      * Safely restores Custom OS JSON configuration files from a previously created `.zip` snapshot.
+     * Validates entry size, JSON structure, and optional SHA-256 hashes from `manifest.json`
+     * before atomically overwriting any local config files.
      */
     fun restoreFromZipSnapshot(zipFile: File): RestoreResult {
         if (!zipFile.exists() || !zipFile.isFile) {
@@ -117,39 +119,117 @@ class NestHubBackupManager(
             "custom_os/smarthome_devices.json" to "smarthome_devices.json",
             "custom_os/ai_config.json" to "ai_config.json",
             "custom_os/dual_launcher.json" to "dual_launcher.json",
+            "custom_os/media_state.json" to "media_state.json",
         )
-        val restored = mutableListOf<String>()
-        logger.log("Starte Snapshot-Wiederherstellung aus ${zipFile.name}...", "CMD", "BACKUP")
+        val maxEntryBytes = 10 * 1024 * 1024 // 10 MB safety cap per JSON entry
+        val stagedEntries = linkedMapOf<String, ByteArray>()
+        var manifestHashes: JSONObject? = null
+        val skippedInvalid = mutableListOf<String>()
+        logger.log("Starte verifizierte Snapshot-Wiederherstellung aus ${zipFile.name}...", "CMD", "BACKUP")
         return try {
-            appFilesDir.mkdirs()
             java.util.zip.ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
                 while (true) {
                     val entry = zis.nextEntry ?: break
-                    val targetName = allowlist[entry.name]
-                    if (targetName != null && !entry.isDirectory) {
-                        val targetFile = File(appFilesDir, targetName)
-                        val bytes = zis.readBytes()
-                        if (bytes.isNotEmpty()) {
-                            targetFile.writeBytes(bytes)
-                            restored.add(targetName)
-                            logger.log("Wiederhergestellt: $targetName (${bytes.size} Bytes)", "INFO", "BACKUP")
+                    if (!entry.isDirectory) {
+                        val name = entry.name
+                        if (name == "manifest.json" || allowlist.containsKey(name)) {
+                            val bytes = readBoundedBytes(zis, maxEntryBytes)
+                            if (name == "manifest.json") {
+                                runCatching {
+                                    manifestHashes = JSONObject(String(bytes, Charsets.UTF_8))
+                                        .optJSONObject("sha256ByEntry")
+                                }
+                            } else if (bytes.isNotEmpty()) {
+                                stagedEntries[name] = bytes
+                            }
                         }
                     }
                     zis.closeEntry()
                 }
             }
-            if (restored.isEmpty()) {
-                RestoreResult(false, emptyList(), "Keine Custom-OS-Konfigurationen im ZIP gefunden (${zipFile.name}).")
-            } else {
-                val msg = "Snapshot wiederhergestellt (${restored.size} Dateien): ${restored.joinToString(", ")}"
-                logger.log(msg, "INFO", "BACKUP")
-                RestoreResult(true, restored, msg)
+
+            if (stagedEntries.isEmpty()) {
+                return RestoreResult(false, emptyList(), "Keine Custom-OS-Konfigurationen im ZIP gefunden (${zipFile.name}).")
             }
+
+            // Verify SHA-256 hashes (when manifest is present) and JSON syntax BEFORE writing to disk
+            val validatedToWrite = linkedMapOf<String, ByteArray>()
+            for ((entryName, bytes) in stagedEntries) {
+                val targetName = allowlist[entryName] ?: continue
+                val expectedSha = manifestHashes?.optString(entryName).orEmpty()
+                if (expectedSha.isNotEmpty()) {
+                    val actualSha = sha256Bytes(bytes)
+                    if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+                        logger.log("SHA-256-Abweichung bei $entryName — Eintrag abgelehnt!", "ERROR", "BACKUP")
+                        skippedInvalid.add("$targetName (SHA-256 ungültig)")
+                        continue
+                    }
+                }
+                val text = String(bytes, Charsets.UTF_8).trim()
+                val jsonValid = runCatching {
+                    when {
+                        text.startsWith("{") -> { JSONObject(text); true }
+                        text.startsWith("[") -> { JSONArray(text); true }
+                        else -> false
+                    }
+                }.getOrDefault(false)
+                if (!jsonValid) {
+                    logger.log("Ungültiges JSON in $entryName — Eintrag übersprungen.", "WARN", "BACKUP")
+                    skippedInvalid.add("$targetName (JSON ungültig)")
+                    continue
+                }
+                validatedToWrite[targetName] = bytes
+            }
+
+            if (validatedToWrite.isEmpty()) {
+                val reason = if (skippedInvalid.isNotEmpty()) {
+                    "Snapshot-Prüfung fehlgeschlagen: ${skippedInvalid.joinToString(", ")}"
+                } else {
+                    "Keine gültigen Custom-OS-Konfigurationen im ZIP gefunden (${zipFile.name})."
+                }
+                logger.log(reason, "ERROR", "BACKUP")
+                return RestoreResult(false, emptyList(), reason)
+            }
+
+            appFilesDir.mkdirs()
+            val restored = mutableListOf<String>()
+            for ((targetName, bytes) in validatedToWrite) {
+                val targetFile = File(appFilesDir, targetName)
+                val tmpFile = File(appFilesDir, "$targetName.restore.tmp")
+                tmpFile.writeBytes(bytes)
+                if (!tmpFile.renameTo(targetFile)) {
+                    tmpFile.copyTo(targetFile, overwrite = true)
+                    tmpFile.delete()
+                }
+                restored.add(targetName)
+                logger.log("Wiederhergestellt & verifiziert: $targetName (${bytes.size} Bytes)", "INFO", "BACKUP")
+            }
+
+            val warnSuffix = if (skippedInvalid.isNotEmpty()) " (übersprungen: ${skippedInvalid.joinToString(", ")})" else ""
+            val msg = "Snapshot wiederhergestellt (${restored.size} Dateien): ${restored.joinToString(", ")}$warnSuffix"
+            logger.log(msg, "INFO", "BACKUP")
+            RestoreResult(true, restored, msg)
         } catch (e: Exception) {
             val msg = "Snapshot-Wiederherstellung fehlgeschlagen: ${e.message}"
             logger.log(msg, "ERROR", "BACKUP")
-            RestoreResult(false, restored, msg)
+            RestoreResult(false, emptyList(), msg)
         }
+    }
+
+    private fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) {
+                throw IllegalStateException("ZIP-Eintrag überschreitet Sicherheitslimit (${maxBytes / (1024 * 1024)} MB).")
+            }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     /**
@@ -195,6 +275,7 @@ class NestHubBackupManager(
             "custom_os/smarthome_devices.json" to File(appFilesDir, "smarthome_devices.json"),
             "custom_os/ai_config.json" to File(appFilesDir, "ai_config.json"),
             "custom_os/dual_launcher.json" to File(appFilesDir, "dual_launcher.json"),
+            "custom_os/media_state.json" to File(appFilesDir, "media_state.json"),
             "custom_os/debug.log" to File(appFilesDir, "debug.log"),
         )
         val totalSteps = endpoints.size + localFiles.size + 2
@@ -438,13 +519,16 @@ class NestHubBackupManager(
             }
         }
         for (url in urls) {
+            var conn: HttpURLConnection? = null
             try {
-                val conn = openLanConnection(url, connectTimeoutMs = 3500, readTimeoutMs = 5000)
+                conn = openLanConnection(url, connectTimeoutMs = 3500, readTimeoutMs = 5000)
                 if (conn.responseCode in 200..299) {
                     return readAllBytes(conn.inputStream)
                 }
             } catch (_: Exception) {
                 // Try fallback port/protocol.
+            } finally {
+                conn?.disconnect()
             }
         }
         return null

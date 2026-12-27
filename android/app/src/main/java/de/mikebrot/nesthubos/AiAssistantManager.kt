@@ -296,16 +296,30 @@ class AiAssistantManager(
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
         }
-        if (body != null) {
-            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        try {
+            if (body != null) {
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                throw IllegalStateException("HTTP $code: ${text.take(140)}")
+            }
+            return JSONObject(text)
+        } finally {
+            conn.disconnect()
         }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-        if (code !in 200..299) {
-            throw IllegalStateException("HTTP $code: ${text.take(140)}")
+    }
+
+    fun reloadFromDisk(): AiConfig {
+        val reloaded = loadConfig()
+        synchronized(lock) {
+            config = reloaded
+            liveState = liveState.copy(revision = liveState.revision + 1L)
         }
-        return JSONObject(text)
+        logger.log("KI-Konfiguration neu von Disk geladen (${reloaded.provider} / ${reloaded.model}).", "INFO", "AI")
+        return reloaded
     }
 
     private fun loadConfig(): AiConfig {

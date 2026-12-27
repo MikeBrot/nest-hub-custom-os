@@ -16,9 +16,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Built-in multi-threaded LAN HTTP server serving the v1.6 Dynamic Launcher (1024x600),
+ * Built-in multi-threaded LAN HTTP server serving the v1.9 Dynamic Launcher (1024x600),
  * Multi-Page Swipe navigation, On-Device Tile Editing, Settings Overlay, Web/Mini-Players,
- * Smart-Home (Tuya / eWeLink / Alexa / HTTP IoT) live controls, and 3D Avatar AI Live Window.
+ * HTTP Range local media streaming, Smart-Home (Tuya / eWeLink / Alexa / HTTP IoT) live controls,
+ * and 3D Avatar AI Live Window.
  */
 class DashHubHttpServer(
     private val logger: DebugLogStore,
@@ -33,6 +34,7 @@ class DashHubHttpServer(
     private val appDrawerManager: LocalAppDrawerManager? = null,
     private val localMediaFileProvider: ((String) -> java.io.File?)? = null,
     private val scheduleManager: ScheduleManager? = null,
+    private val castClient: NestHubCastClient? = null,
 ) {
     private val running = AtomicBoolean(false)
     @Volatile private var serverSocket: ServerSocket? = null
@@ -75,7 +77,7 @@ class DashHubHttpServer(
         }
 
         val url = lanUrl
-        logger.log("DashHub-Server v1.6 gestartet auf $url (Port: $boundPort).", "INFO", "DASHHUB")
+        logger.log("DashHub-Server v1.9.0 gestartet auf $url (Port: $boundPort).", "INFO", "DASHHUB")
         return url
     }
 
@@ -114,6 +116,7 @@ class DashHubHttpServer(
             val requestLine = readHttpLine(input) ?: return
 
             var contentLength = 0
+            var rangeHeader: String? = null
             while (true) {
                 val hdr = readHttpLine(input) ?: break
                 if (hdr.isEmpty()) break
@@ -121,8 +124,9 @@ class DashHubHttpServer(
                 if (colon > 0) {
                     val key = hdr.substring(0, colon).trim().lowercase(Locale.US)
                     val value = hdr.substring(colon + 1).trim()
-                    if (key == "content-length") {
-                        contentLength = value.toIntOrNull()?.coerceIn(0, 1_048_576) ?: 0
+                    when (key) {
+                        "content-length" -> contentLength = value.toIntOrNull()?.coerceIn(0, 1_048_576) ?: 0
+                        "range" -> rangeHeader = value
                     }
                 }
             }
@@ -149,13 +153,23 @@ class DashHubHttpServer(
                 val corsHdr = buildString {
                     append("HTTP/1.1 204 No Content\r\n")
                     append("Access-Control-Allow-Origin: *\r\n")
-                    append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
-                    append("Access-Control-Allow-Headers: Content-Type\r\n")
+                    append("Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n")
+                    append("Access-Control-Allow-Headers: Content-Type, Range\r\n")
                     append("Connection: close\r\n\r\n")
                 }
                 sock.getOutputStream().write(corsHdr.toByteArray(Charsets.US_ASCII))
                 sock.getOutputStream().flush()
                 return
+            }
+
+            // Stream local media files with HTTP Range (206 Partial Content) support and constant memory
+            if ((method == "GET" || method == "HEAD") && path.startsWith("/local-media/")) {
+                val token = path.removePrefix("/local-media/").substringBefore("/").trim()
+                val file = localMediaFileProvider?.invoke(token)
+                if (file != null && file.exists() && file.isFile) {
+                    streamLocalMediaFile(sock, file, rangeHeader, headOnly = (method == "HEAD"))
+                    return
+                }
             }
 
             val (status, contentType, bodyBytes) = routeRequest(method, path, bodyText)
@@ -171,9 +185,108 @@ class DashHubHttpServer(
 
             val out = sock.getOutputStream()
             out.write(responseHeader.toByteArray(Charsets.US_ASCII))
-            out.write(bodyBytes)
+            if (method != "HEAD") {
+                out.write(bodyBytes)
+            }
             out.flush()
         }
+    }
+
+    private fun streamLocalMediaFile(
+        sock: Socket,
+        file: java.io.File,
+        rangeHeader: String?,
+        headOnly: Boolean,
+    ) {
+        val totalLen = file.length()
+        val lower = file.name.lowercase(Locale.US)
+        val mime = when {
+            lower.endsWith(".png") -> "image/png"
+            lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+            lower.endsWith(".webp") -> "image/webp"
+            lower.endsWith(".gif") -> "image/gif"
+            lower.endsWith(".mp4") -> "video/mp4"
+            lower.endsWith(".webm") -> "video/webm"
+            lower.endsWith(".mkv") -> "video/x-matroska"
+            lower.endsWith(".mp3") -> "audio/mpeg"
+            lower.endsWith(".aac") -> "audio/aac"
+            lower.endsWith(".ogg") -> "audio/ogg"
+            lower.endsWith(".wav") -> "audio/wav"
+            else -> "application/octet-stream"
+        }
+
+        var start = 0L
+        var end = (totalLen - 1L).coerceAtLeast(0L)
+        var partial = false
+
+        if (!rangeHeader.isNullOrBlank() && rangeHeader.startsWith("bytes=", ignoreCase = true) && totalLen > 0L) {
+            val spec = rangeHeader.substring(6).substringBefore(",").trim()
+            val dash = spec.indexOf('-')
+            if (dash >= 0) {
+                val startStr = spec.substring(0, dash).trim()
+                val endStr = spec.substring(dash + 1).trim()
+                val parsedStart = startStr.toLongOrNull()
+                val parsedEnd = endStr.toLongOrNull()
+                when {
+                    parsedStart != null -> {
+                        start = parsedStart
+                        end = (parsedEnd ?: (totalLen - 1L)).coerceAtMost(totalLen - 1L)
+                        partial = true
+                    }
+                    parsedEnd != null && parsedEnd > 0L -> {
+                        val suffix = parsedEnd.coerceAtMost(totalLen)
+                        start = totalLen - suffix
+                        end = totalLen - 1L
+                        partial = true
+                    }
+                }
+            }
+        }
+
+        val out = sock.getOutputStream()
+        if (partial && (start < 0L || start >= totalLen || start > end)) {
+            val hdr = buildString {
+                append("HTTP/1.1 416 Range Not Satisfiable\r\n")
+                append("Content-Range: bytes */$totalLen\r\n")
+                append("Content-Length: 0\r\n")
+                append("Access-Control-Allow-Origin: *\r\n")
+                append("Connection: close\r\n\r\n")
+            }
+            out.write(hdr.toByteArray(Charsets.US_ASCII))
+            out.flush()
+            return
+        }
+
+        val contentLen = if (totalLen == 0L) 0L else (end - start + 1L)
+        val statusLine = if (partial) "206 Partial Content" else "200 OK"
+        val hdr = buildString {
+            append("HTTP/1.1 $statusLine\r\n")
+            append("Content-Type: $mime\r\n")
+            append("Accept-Ranges: bytes\r\n")
+            if (partial) {
+                append("Content-Range: bytes $start-$end/$totalLen\r\n")
+            }
+            append("Content-Length: $contentLen\r\n")
+            append("Cache-Control: no-store\r\n")
+            append("Access-Control-Allow-Origin: *\r\n")
+            append("Connection: close\r\n\r\n")
+        }
+        out.write(hdr.toByteArray(Charsets.US_ASCII))
+        if (!headOnly && contentLen > 0L) {
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                raf.seek(start)
+                val buf = ByteArray(64 * 1024)
+                var remaining = contentLen
+                while (remaining > 0L) {
+                    val toRead = minOf(buf.size.toLong(), remaining).toInt()
+                    val n = raf.read(buf, 0, toRead)
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                    remaining -= n
+                }
+            }
+        }
+        out.flush()
     }
 
     private fun routeRequest(
@@ -202,17 +315,50 @@ class DashHubHttpServer(
         }
 
         if (method == "GET" && path == "/health") {
+            val castSnap = castClient?.getStatusSnapshot()
+            val launcherSt = dualLauncherManager?.getState()
             val payload = JSONObject()
                 .put("status", "ok")
-                .put("version", "1.8.0")
+                .put("version", "1.9.0")
                 .put("timestamp", System.currentTimeMillis() / 1000.0)
                 .put("layoutRevision", layoutStore?.getLayout()?.revision ?: 1L)
                 .put("mediaRevision", mediaController?.getState()?.revision ?: 1L)
                 .put("aiRevision", aiManager?.getLiveState()?.revision ?: 1L)
-                .put("launcherMode", dualLauncherManager?.getState()?.activeMode ?: DualLauncherState.MODE_CUSTOM_OS)
+                .put("iotRevision", smartHomeManager?.revision ?: 1L)
+                .put("scriptsRevision", scriptManager?.revision ?: 1L)
+                .put("launcherRevision", launcherSt?.revision ?: 1L)
+                .put("launcherMode", launcherSt?.activeMode ?: DualLauncherState.MODE_CUSTOM_OS)
+                .put("showSoftwareNavBar", launcherSt?.showSoftwareNavBar ?: true)
                 .put("activeSchedules", scheduleManager?.listSchedules()?.count { it.enabled } ?: 0)
+                .put("castConnected", castSnap?.connected ?: false)
+                .put("castMediaState", castSnap?.mediaPlayerState ?: "IDLE")
                 .toString()
             return Triple("200 OK", "application/json; charset=utf-8", payload.toByteArray(Charsets.UTF_8))
+        }
+
+        // ---- Cast V2 Media Session Control API (v1.9.0) ---------------------
+        if (method == "POST" && path == "/api/cast/media") {
+            val client = castClient
+                ?: return jsonError("501 Not Implemented", "CastClient nicht aktiviert.")
+            return try {
+                val req = if (bodyText.isBlank()) JSONObject() else JSONObject(bodyText)
+                when (req.optString("action", "status").lowercase(Locale.US)) {
+                    "play" -> client.castMediaPlay()
+                    "pause" -> client.castMediaPause()
+                    "stop" -> client.castMediaStop()
+                    "seek" -> client.castMediaSeek(req.optDouble("positionSeconds", 0.0))
+                    else -> client.requestMediaStatus()
+                }
+                val snap = client.getStatusSnapshot()
+                val res = JSONObject()
+                    .put("connected", snap.connected)
+                    .put("mediaSessionId", snap.mediaSessionId ?: JSONObject.NULL)
+                    .put("mediaPlayerState", snap.mediaPlayerState)
+                    .put("mediaTitle", snap.mediaTitle)
+                Triple("200 OK", "application/json; charset=utf-8", res.toString().toByteArray(Charsets.UTF_8))
+            } catch (e: Exception) {
+                jsonError("400 Bad Request", e.message ?: "Cast-Media-Befehl fehlgeschlagen.")
+            }
         }
 
         // ---- Automation Schedules API (v1.8.0) ------------------------------
@@ -619,9 +765,11 @@ class DashHubHttpServer(
                 <div id="pageBar" class="page-bar"></div>
                 <main id="launcherGrid" class="grid">$staticCardsFallback</main>
                 <div id="bottomDock" class="bottom-dock">
-                  <button class="dock-pill" onclick="softNavBack()" title="Zurück">◀</button>
-                  <button class="dock-pill" style="background:#1f6feb;border-color:#58a6ff;color:#fff;font-weight:800;" onclick="openLauncherChooser()" title="Launcher-Wechsler">● Home</button>
-                  <button class="dock-pill" onclick="toggleAppDrawer(true)" title="App-Drawer &amp; Übersicht">■ Apps</button>
+                  <span id="softNavGroup" style="display:inline-flex;gap:8px;align-items:center;">
+                    <button class="dock-pill" onclick="softNavBack()" title="Zurück">◀</button>
+                    <button class="dock-pill" style="background:#1f6feb;border-color:#58a6ff;color:#fff;font-weight:800;" onclick="openLauncherChooser()" title="Launcher-Wechsler">● Home</button>
+                    <button class="dock-pill" onclick="toggleAppDrawer(true)" title="App-Drawer &amp; Übersicht">■ Apps</button>
+                  </span>
                   <div id="pageDots" class="page-dots"></div>
                   <button class="dock-pill" onclick="toggleMiniPlayer(true)">🎵 Mini-Player</button>
                   <button class="dock-pill" onclick="toggleAvatarWindow()">🤖 KI-Avatar</button>
@@ -975,7 +1123,7 @@ $mainArea
 <div id="launcherChooserOverlay" class="overlay-backdrop">
   <div class="overlay-panel" style="max-width:520px;">
     <div class="ov-hdr">
-      <h3>● Launcher-Auswahl (Dual-Launcher v1.7)</h3>
+      <h3>● Launcher-Auswahl (Dual-Launcher v1.9)</h3>
       <button class="ov-close" onclick="closeLauncherChooser()">✕ Schließen</button>
     </div>
     <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px;">Wähle nahtlos ohne App-Neustart zwischen dem originalen Google Nest Hub Interface und dem Nest Hub Custom OS:</p>
@@ -992,6 +1140,10 @@ let layout = $initialLayoutJson;
 let stats = {};
 let iotDevices = [];
 let scriptsList = [];
+let installedApps = [];
+let installedAppsLoaded = false;
+let launcherState = {revision:0, activeMode:'custom_os', showSoftwareNavBar:true};
+let lastRevs = {layout:layout.revision||0, media:0, ai:0, iot:0, scripts:0, launcher:0};
 let mediaState = {revision:0};
 let aiState = {revision:0, status:'idle', avatarStyle:'holo_core'};
 let editMode = false;
@@ -1014,7 +1166,7 @@ function esc(s){
 
 function resolveIcon(w){
   if(w.icon) return w.icon;
-  const map = {clock:'🕒',host_info:'📱',network:'📡',memory:'🧠',battery:'🔋',status:'✨',note:'📝',iframe:'🌐',action_button:'⚡',media_player:'🎵',iot_device:'🏠',ai_avatar:'🤖',universal_button:'🎛️'};
+  const map = {clock:'🕒',host_info:'📱',network:'📡',memory:'🧠',battery:'🔋',status:'✨',note:'📝',iframe:'🌐',action_button:'⚡',media_player:'🎵',iot_device:'🏠',ai_avatar:'🤖',universal_button:'🎛️',app_shortcut:'📲'};
   return map[w.type] || '▣';
 }
 
@@ -1102,7 +1254,7 @@ function buildWidgetInnerHtml(w, idx, color, shape){
     case 'battery':
       return hdr + '<div class="metric" data-bind="battery" style="color:' + color + '">--</div><div class="sub">' + (sub || 'Android Host') + '</div>';
     case 'status':
-      return hdr + '<div class="metric" style="color:' + color + '">Launcher v1.6</div><div class="sub">' + (sub || 'Swipe · Player · IoT · KI') + '</div>';
+      return hdr + '<div class="metric" style="color:' + color + '">Launcher v1.9</div><div class="sub">' + (sub || 'Swipe · Player · IoT · KI') + '</div>';
     case 'iframe':
       return hdr + '<iframe class="tile-frame" src="' + esc(w.url) + '" allowfullscreen></iframe>';
     case 'media_player':
@@ -1339,18 +1491,51 @@ function quickAddTileFromOverlay(){
   toggleSettingsOverlay(false);
 }
 
-function renderDrawerContent(){
+async function loadInstalledAppsForDrawer(){
+  try{
+    const r = await fetch('/api/apps', {cache:'no-store'});
+    if(r.ok){
+      installedApps = await r.json();
+      installedAppsLoaded = true;
+    }
+  }catch(e){}
+}
+
+function filterDrawerApps(query){
+  const list = document.getElementById('drawerAppsList');
+  if(!list) return;
+  const q = (query || '').trim().toLowerCase();
+  const filtered = installedApps.filter(a =>
+    !q || (a.label||'').toLowerCase().includes(q) || (a.packageName||'').toLowerCase().includes(q)
+  ).slice(0, 24);
+  if(!filtered.length){
+    list.innerHTML = '<div class="sub">' + (installedAppsLoaded ? 'Keine passenden Apps gefunden.' : 'Lade installierte Apps...') + '</div>';
+    return;
+  }
+  list.innerHTML = filtered.map(a =>
+    '<button class="hdr-btn" onclick="launchPinnedApp(\'' + esc(a.packageName) + '\', this)">📲 ' + esc(a.label || a.packageName) + '</button>'
+  ).join('');
+}
+
+async function renderDrawerContent(){
   const box = document.getElementById('drawerContent');
   if(!box) return;
+  if(!installedAppsLoaded){
+    await loadInstalledAppsForDrawer();
+  }
   const presets = (mediaState.presets || []);
-  let html = '<div class="ov-box"><label>🎵 Webradio &amp; Streams</label>';
+  let html = '<div class="ov-box"><label>📲 Installierte Android-Apps (' + installedApps.length + ')</label>' +
+    '<input id="drawerAppFilter" class="ov-input" style="font-size:12px;padding:6px 8px;margin-bottom:6px;" placeholder="App filtern..." oninput="filterDrawerApps(this.value)"/>' +
+    '<div id="drawerAppsList" style="display:flex;flex-wrap:wrap;gap:6px;max-height:170px;overflow-y:auto;"></div></div>';
+  html += '<div class="ov-box"><label>🎵 Webradio &amp; Streams</label>';
   presets.forEach(p => {
     html += '<button class="hdr-btn" onclick="playMediaUrl(\'' + esc(p.url) + '\',\'' + esc(p.title) + '\');toggleAppDrawer(false)">▶ ' + esc(p.title) + '</button>';
   });
   html += '</div><div class="ov-box"><label>🏠 Smart-Home Schnellsteuerung</label>';
   if(!iotDevices.length) html += '<div class="sub">Keine Geräte konfiguriert.</div>';
   iotDevices.forEach(d => {
-    html += '<button class="hdr-btn" onclick="iotAct(\'' + esc(d.id) + '\',\'toggle\')">' + (d.powerOn?'🟢 ':'⚪ ') + esc(d.name) + '</button>';
+    const dot = d.online === false ? '🔴 ' : (d.powerOn ? '🟢 ' : '⚪ ');
+    html += '<button class="hdr-btn" onclick="iotAct(\'' + esc(d.id) + '\',\'toggle\')">' + dot + esc(d.name) + '</button>';
   });
   html += '</div><div class="ov-box"><label>⚡ Skripte &amp; Makros</label>';
   scriptsList.forEach(s => {
@@ -1358,6 +1543,7 @@ function renderDrawerContent(){
   });
   html += '</div>';
   box.innerHTML = html;
+  filterDrawerApps('');
 }
 
 /* ---- Universal Button & Script Execution ---- */
@@ -1408,10 +1594,8 @@ async function iotAct(deviceId, action, val){
     const r = await fetch('/api/iot/devices/'+encodeURIComponent(deviceId)+'/action', {
       method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)
     });
-    if(r.ok){
-      await syncAllState();
-      renderLauncher();
-    }
+    await syncAllState(true);
+    if(r.ok) renderLauncher();
   }catch(e){}
 }
 
@@ -1428,6 +1612,7 @@ async function playMediaUrl(url, title){
   });
   if(r.ok){
     mediaState = await r.json();
+    lastRevs.media = mediaState.revision || lastRevs.media;
     applyMediaState();
   }
 }
@@ -1439,6 +1624,7 @@ async function mediaControl(action){
   });
   if(r.ok){
     mediaState = await r.json();
+    lastRevs.media = mediaState.revision || lastRevs.media;
     applyMediaState();
   }
 }
@@ -1539,7 +1725,7 @@ function startVoiceInput(){
   rec.start();
 }
 
-/* Real-time 3D Wireframe Hologram Canvas Renderer */
+/* Real-time Multi-Style 3D Canvas Renderer (holo_core | cyber_orb | assistant_face) */
 let avAngle = 0;
 function animate3dAvatar(){
   const c = document.getElementById('avatarCanvas');
@@ -1551,40 +1737,99 @@ function animate3dAvatar(){
     avAngle += speed;
     const pulse = 1 + (aiState.status === 'speaking' ? Math.sin(avAngle * 4) * 0.16 : Math.sin(avAngle * 2) * 0.05);
     const color = aiState.status === 'thinking' ? '#d29922' : (aiState.status === 'error' ? '#f85149' : '#a371f7');
+    const style = aiState.avatarStyle || 'holo_core';
 
-    // Outer orbital ring
-    ctx.strokeStyle = 'rgba(88,166,255,0.35)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, 52 * pulse, 20 * pulse, avAngle * 0.5, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // 3D Octahedron / Holo Core vertices
-    const verts = [[0,1,0],[0,-1,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]];
-    const edges = [[0,2],[0,3],[0,4],[0,5],[1,2],[1,3],[1,4],[1,5],[2,4],[4,3],[3,5],[5,2]];
-    const cosY = Math.cos(avAngle), sinY = Math.sin(avAngle);
-    const cosX = Math.cos(avAngle*0.6), sinX = Math.sin(avAngle*0.6);
-    const proj = verts.map(v => {
-      const x1 = v[0]*cosY - v[2]*sinY;
-      const z1 = v[0]*sinY + v[2]*cosY;
-      const y2 = v[1]*cosX - z1*sinX;
-      const z2 = v[1]*sinX + z1*cosX + 3.2;
-      const scale = (95 * pulse) / z2;
-      return [cx + x1 * scale, cy + y2 * scale];
-    });
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-    edges.forEach(e => {
+    if(style === 'cyber_orb'){
+      // 3D Geodesic Wireframe Sphere + Audio Wave Rings
+      const R = 42 * pulse;
+      ctx.strokeStyle = 'rgba(88,166,255,0.28)';
+      ctx.lineWidth = 1.2;
+      for(let ring = 1; ring <= 2; ring++){
+        ctx.beginPath();
+        ctx.arc(cx, cy, R + ring * 10 + Math.sin(avAngle * 3 + ring) * 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      for(let lat = -2; lat <= 2; lat++){
+        const phi = (lat / 3) * (Math.PI / 2);
+        const rLat = Math.cos(phi) * R;
+        const yLat = cy + Math.sin(phi) * R * 0.82;
+        ctx.beginPath();
+        ctx.ellipse(cx, yLat, rLat, Math.max(4, rLat * 0.28), 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      for(let lon = 0; lon < 6; lon++){
+        const a = avAngle + (lon * Math.PI) / 6;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, Math.abs(Math.cos(a)) * R, R * 0.85, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.moveTo(proj[e[0]][0], proj[e[0]][1]);
-      ctx.lineTo(proj[e[1]][0], proj[e[1]][1]);
+      ctx.arc(cx, cy, 7 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+    } else if(style === 'assistant_face'){
+      // Holographic Cyber-Visor with Blinking Eyes & Voice Waveform Mouth
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(cx - 64, cy - 42, 128, 84, 24) : ctx.rect(cx - 64, cy - 42, 128, 84);
       ctx.stroke();
-    });
+      const blink = (Math.sin(avAngle * 0.7) > 0.96) ? 0.15 : 1.0;
+      const eyeH = 11 * blink;
+      const eyeOff = aiState.status === 'thinking' ? Math.sin(avAngle * 3) * 6 : 0;
+      ctx.fillStyle = aiState.status === 'error' ? '#f85149' : '#58a6ff';
+      ctx.beginPath();
+      ctx.ellipse(cx - 24 + eyeOff, cy - 10, 9, Math.max(1.5, eyeH), 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 24 + eyeOff, cy - 10, 9, Math.max(1.5, eyeH), 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Reactive waveform mouth bars
+      ctx.fillStyle = color;
+      for(let b = -4; b <= 4; b++){
+        const amp = aiState.status === 'speaking'
+          ? (6 + Math.abs(Math.sin(avAngle * 5 + b * 0.8)) * 16)
+          : (aiState.status === 'thinking' ? (4 + Math.abs(Math.cos(avAngle * 4 + b)) * 8) : 3);
+        ctx.fillRect(cx + b * 10 - 3, cy + 20 - amp / 2, 6, amp);
+      }
+    } else {
+      // Default: holo_core — Dual Orbital Rings + 3D Octahedron + Inner Glow
+      ctx.strokeStyle = 'rgba(88,166,255,0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 52 * pulse, 20 * pulse, avAngle * 0.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(163,113,247,0.3)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 46 * pulse, 16 * pulse, -avAngle * 0.4, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const verts = [[0,1,0],[0,-1,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]];
+      const edges = [[0,2],[0,3],[0,4],[0,5],[1,2],[1,3],[1,4],[1,5],[2,4],[4,3],[3,5],[5,2]];
+      const cosY = Math.cos(avAngle), sinY = Math.sin(avAngle);
+      const cosX = Math.cos(avAngle*0.6), sinX = Math.sin(avAngle*0.6);
+      const proj = verts.map(v => {
+        const x1 = v[0]*cosY - v[2]*sinY;
+        const z1 = v[0]*sinY + v[2]*cosY;
+        const y2 = v[1]*cosX - z1*sinX;
+        const z2 = v[1]*sinX + z1*cosX + 3.2;
+        const scale = (95 * pulse) / z2;
+        return [cx + x1 * scale, cy + y2 * scale];
+      });
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      edges.forEach(e => {
+        ctx.beginPath();
+        ctx.moveTo(proj[e[0]][0], proj[e[0]][1]);
+        ctx.lineTo(proj[e[1]][0], proj[e[1]][1]);
+        ctx.stroke();
+      });
+    }
   }
   requestAnimationFrame(animate3dAvatar);
 }
 
-/* ---- Live Stats & State Polling ---- */
+/* ---- Live Stats & Lightweight /health Revision Polling ---- */
 function bindAll(key, value){
   document.querySelectorAll('[data-bind="'+key+'"]').forEach(el => { el.textContent = value; });
 }
@@ -1598,6 +1843,14 @@ function bindLiveStatsToDom(){
   bindAll('battery', (stats.battery_percent!=null) ? (stats.battery_percent+'%') : 'Aktiv');
 }
 
+function applyLauncherState(st){
+  launcherState = st || launcherState;
+  const navGroup = document.getElementById('softNavGroup');
+  if(navGroup){
+    navGroup.style.display = (launcherState.showSoftwareNavBar === false) ? 'none' : 'inline-flex';
+  }
+}
+
 async function refreshStats(){
   try{
     const r = await fetch('/api/stats',{cache:'no-store'});
@@ -1605,50 +1858,73 @@ async function refreshStats(){
   }catch(e){}
 }
 
-async function syncAllState(){
+async function syncAllState(forceAll){
   try{
-    const [lr, mr, ir, ar, sr] = await Promise.all([
-      fetch('/api/layout',{cache:'no-store'}),
-      fetch('/api/media',{cache:'no-store'}).catch(()=>null),
-      fetch('/api/iot/devices',{cache:'no-store'}).catch(()=>null),
-      fetch('/api/ai/state',{cache:'no-store'}).catch(()=>null),
-      fetch('/api/scripts',{cache:'no-store'}).catch(()=>null),
-    ]);
+    const hr = await fetch('/health', {cache:'no-store'});
+    if(!hr.ok) return;
+    const h = await hr.json();
+    if(typeof h.showSoftwareNavBar === 'boolean'){
+      applyLauncherState({
+        revision: h.launcherRevision || launcherState.revision,
+        activeMode: h.launcherMode || launcherState.activeMode,
+        showSoftwareNavBar: h.showSoftwareNavBar,
+      });
+    }
+
+    const tasks = [];
     let needRender = false;
-    if(lr && lr.ok){
-      const nextL = await lr.json();
-      if(nextL.revision !== layout.revision && dragSrc < 0){
-        layout = nextL;
-        needRender = true;
-      }
+
+    if(forceAll || (h.layoutRevision && h.layoutRevision !== lastRevs.layout && dragSrc < 0)){
+      tasks.push(fetch('/api/layout',{cache:'no-store'}).then(r => r.ok ? r.json() : null).then(nextL => {
+        if(nextL && dragSrc < 0){
+          layout = nextL;
+          lastRevs.layout = nextL.revision || h.layoutRevision;
+          needRender = true;
+        }
+      }).catch(()=>{}));
     }
-    if(ir && ir.ok){
-      const nextIot = await ir.json();
-      if(JSON.stringify(nextIot) !== JSON.stringify(iotDevices)){
-        iotDevices = nextIot;
-        needRender = true;
-      }
+    if(forceAll || !lastRevs.iot || (h.iotRevision && h.iotRevision !== lastRevs.iot)){
+      tasks.push(fetch('/api/iot/devices',{cache:'no-store'}).then(r => r.ok ? r.json() : null).then(nextIot => {
+        if(nextIot){
+          iotDevices = nextIot;
+          lastRevs.iot = h.iotRevision || (lastRevs.iot + 1);
+          needRender = true;
+        }
+      }).catch(()=>{}));
     }
-    if(sr && sr.ok) scriptsList = await sr.json();
-    if(mr && mr.ok){
-      const nextM = await mr.json();
-      if(nextM.revision !== mediaState.revision){
-        mediaState = nextM;
-        applyMediaState();
-      }
+    if(forceAll || !lastRevs.scripts || (h.scriptsRevision && h.scriptsRevision !== lastRevs.scripts)){
+      tasks.push(fetch('/api/scripts',{cache:'no-store'}).then(r => r.ok ? r.json() : null).then(nextS => {
+        if(nextS){
+          scriptsList = nextS;
+          lastRevs.scripts = h.scriptsRevision || (lastRevs.scripts + 1);
+        }
+      }).catch(()=>{}));
     }
-    if(ar && ar.ok){
-      const nextA = await ar.json();
-      if(nextA.revision !== aiState.revision){
-        if(!lastSpokenAiRev) lastSpokenAiRev = nextA.revision;
-        applyAiState(nextA);
-      }
+    if(forceAll || !lastRevs.media || (h.mediaRevision && h.mediaRevision !== lastRevs.media)){
+      tasks.push(fetch('/api/media',{cache:'no-store'}).then(r => r.ok ? r.json() : null).then(nextM => {
+        if(nextM){
+          mediaState = nextM;
+          lastRevs.media = nextM.revision || h.mediaRevision;
+          applyMediaState();
+        }
+      }).catch(()=>{}));
     }
+    if(forceAll || !lastRevs.ai || (h.aiRevision && h.aiRevision !== lastRevs.ai)){
+      tasks.push(fetch('/api/ai/state',{cache:'no-store'}).then(r => r.ok ? r.json() : null).then(nextA => {
+        if(nextA){
+          if(!lastSpokenAiRev) lastSpokenAiRev = nextA.revision;
+          lastRevs.ai = nextA.revision || h.aiRevision;
+          applyAiState(nextA);
+        }
+      }).catch(()=>{}));
+    }
+
+    if(tasks.length) await Promise.all(tasks);
     if(needRender) renderLauncher();
   }catch(e){}
 }
 
-/* ---- Dual-Launcher Software Navigation & Chooser (v1.7.0) ---- */
+/* ---- Dual-Launcher Software Navigation & Chooser (v1.9.0) ---- */
 function softNavBack(){
   const lc = document.getElementById('launcherChooserOverlay');
   if(lc && lc.classList.contains('open')){ lc.classList.remove('open'); return; }
@@ -1706,10 +1982,10 @@ window.addEventListener('resize', updateOrientBadge);
 window.addEventListener('orientationchange', updateOrientBadge);
 renderLauncher();
 refreshStats();
-syncAllState();
+syncAllState(true);
 requestAnimationFrame(animate3dAvatar);
 setInterval(refreshStats, $refreshMs);
-setInterval(syncAllState, 1600);
+setInterval(() => syncAllState(false), 1800);
 setInterval(()=>{bindAll('clock', new Date().toLocaleTimeString('de-DE'));}, 1000);
 </script>
 </body></html>"""
@@ -1726,7 +2002,7 @@ setInterval(()=>{bindAll('clock', new Date().toLocaleTimeString('de-DE'));}, 100
             val safeTitle = escapeHtml(title.ifBlank { "Nest Hub DashHub" })
             return """<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no"/>
-<title>$safeTitle — Visual Landscape Editor v1.6</title>
+<title>$safeTitle — Visual Landscape Editor v1.9</title>
 <style>
   :root{--bg:#090c10;--panel:#161b22;--card:#151c28;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;--err:#f85149;}
   *{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;}

@@ -27,10 +27,14 @@ data class CastStatusSnapshot(
     val sessionId: String = "",
     val volumeLevel: Double = 0.5,
     val volumeMuted: Boolean = false,
+    val mediaSessionId: Long? = null,
+    val mediaPlayerState: String = "IDLE",
+    val mediaTitle: String = "",
 )
 
 /**
  * Native Google Cast V2 TLS client (port 8009) supporting DashCast (APP_DASHCAST = 84912283),
+ * Default Media Receiver (CC1AD845) with real MEDIA_STATUS + PLAY/PAUSE/STOP/SEEK controls,
  * receiver status, volume/mute, app stop, and Keep-Alive re-casting for Google Nest Hub (2nd Gen).
  */
 class NestHubCastClient(private val logger: DebugLogStore) {
@@ -60,6 +64,7 @@ class NestHubCastClient(private val logger: DebugLogStore) {
     @Volatile private var currentHost: String = ""
     @Volatile private var currentPort: Int = 8009
     @Volatile private var lastStatus = CastStatusSnapshot(connected = false)
+    @Volatile var onConnectionLost: ((String) -> Unit)? = null
     private val statusCondition = Object()
 
     val isConnected: Boolean
@@ -317,6 +322,60 @@ class NestHubCastClient(private val logger: DebugLogStore) {
         logger.log("Medien-Stream erfolgreich an Nest Hub gesendet ($title).", "INFO", "CAST")
     }
 
+    fun castMediaPlay() = sendMediaSessionCommand("PLAY")
+
+    fun castMediaPause() = sendMediaSessionCommand("PAUSE")
+
+    fun castMediaStop() = sendMediaSessionCommand("STOP")
+
+    fun castMediaSeek(positionSeconds: Double) {
+        val (transportId, mediaSessionId) = ensureActiveMediaSession()
+        val payload = JSONObject()
+            .put("type", "SEEK")
+            .put("mediaSessionId", mediaSessionId)
+            .put("currentTime", positionSeconds.coerceAtLeast(0.0))
+            .put("requestId", requestId.getAndIncrement())
+        sendJson(transportId, NS_MEDIA, payload)
+        logger.log("Cast-Media-Position auf ${positionSeconds.toInt()}s gesetzt.", "INFO", "CAST")
+    }
+
+    fun requestMediaStatus() {
+        ensureConnected()
+        val transportId = lastStatus.transportId
+        if (transportId.isEmpty()) return
+        sendJson(transportId, NS_CONNECTION, JSONObject().put("type", "CONNECT"))
+        sendJson(
+            transportId,
+            NS_MEDIA,
+            JSONObject().put("type", "GET_STATUS").put("requestId", requestId.getAndIncrement()),
+        )
+    }
+
+    private fun sendMediaSessionCommand(type: String) {
+        val (transportId, mediaSessionId) = ensureActiveMediaSession()
+        val payload = JSONObject()
+            .put("type", type)
+            .put("mediaSessionId", mediaSessionId)
+            .put("requestId", requestId.getAndIncrement())
+        sendJson(transportId, NS_MEDIA, payload)
+        logger.log("Cast-Media-Befehl gesendet: $type (session=$mediaSessionId).", "INFO", "CAST")
+    }
+
+    private fun ensureActiveMediaSession(): Pair<String, Long> {
+        ensureConnected()
+        val snap = lastStatus
+        val transportId = snap.transportId.takeIf { it.isNotEmpty() }
+            ?: throw IllegalStateException("Keine aktive Cast-Media-App verbunden.")
+        var msid = snap.mediaSessionId
+        if (msid == null) {
+            requestMediaStatus()
+            waitForStatusUpdate(1500)
+            msid = lastStatus.mediaSessionId
+        }
+        val validSession = msid ?: throw IllegalStateException("Keine aktive Cast-Media-Session (mediaSessionId) vorhanden.")
+        return transportId to validSession
+    }
+
     private fun ensureConnected() {
         if (!connected.get() || outStream == null) {
             throw IllegalStateException("Kein Nest Hub verbunden. Bitte zuerst verbinden.")
@@ -345,15 +404,22 @@ class NestHubCastClient(private val logger: DebugLogStore) {
                 handleIncoming(msg.namespace, body)
             }
         } catch (e: Exception) {
-            if (connected.get()) {
-                logger.log("Cast-Verbindung unterbrochen: ${e.message}", "WARN", "CAST")
-                connected.set(false)
-                lastStatus = lastStatus.copy(connected = false)
+            if (connected.getAndSet(false)) {
+                val reason = e.message ?: "Verbindung beendet"
+                logger.log("Cast-Verbindung unterbrochen: $reason", "WARN", "CAST")
+                stopKeepAlive()
+                scheduler?.shutdownNow()
+                scheduler = null
+                runCatching { socket?.close() }
+                socket = null
+                outStream = null
+                lastStatus = lastStatus.copy(connected = false, mediaSessionId = null, mediaPlayerState = "IDLE")
+                runCatching { onConnectionLost?.invoke(reason) }
             }
         }
     }
 
-    private fun handleIncoming(namespace: String, payload: String) {
+    internal fun handleIncoming(namespace: String, payload: String) {
         val json = try {
             JSONObject(payload)
         } catch (_: Exception) {
@@ -373,6 +439,8 @@ class NestHubCastClient(private val logger: DebugLogStore) {
             val vol = status.optJSONObject("volume")
             val apps = status.optJSONArray("applications")
             val firstApp = if (apps != null && apps.length() > 0) apps.optJSONObject(0) else null
+            val nextTransport = firstApp?.optString("transportId").orEmpty()
+            val transportChanged = nextTransport != lastStatus.transportId
 
             lastStatus = CastStatusSnapshot(
                 connected = connected.get(),
@@ -380,11 +448,39 @@ class NestHubCastClient(private val logger: DebugLogStore) {
                 port = currentPort,
                 displayName = firstApp?.optString("displayName").orEmpty(),
                 appId = firstApp?.optString("appId").orEmpty(),
-                transportId = firstApp?.optString("transportId").orEmpty(),
+                transportId = nextTransport,
                 sessionId = firstApp?.optString("sessionId").orEmpty(),
                 volumeLevel = vol?.optDouble("level", lastStatus.volumeLevel) ?: lastStatus.volumeLevel,
                 volumeMuted = vol?.optBoolean("muted", lastStatus.volumeMuted) ?: lastStatus.volumeMuted,
+                mediaSessionId = if (transportChanged) null else lastStatus.mediaSessionId,
+                mediaPlayerState = if (transportChanged) "IDLE" else lastStatus.mediaPlayerState,
+                mediaTitle = if (transportChanged) "" else lastStatus.mediaTitle,
             )
+            synchronized(statusCondition) {
+                statusCondition.notifyAll()
+            }
+            return
+        }
+
+        if (namespace == NS_MEDIA && type == "MEDIA_STATUS") {
+            val statuses = json.optJSONArray("status")
+            val first = if (statuses != null && statuses.length() > 0) statuses.optJSONObject(0) else null
+            if (first != null) {
+                val msid = if (first.has("mediaSessionId")) first.optLong("mediaSessionId") else lastStatus.mediaSessionId
+                val pState = first.optString("playerState", lastStatus.mediaPlayerState).ifBlank { "IDLE" }
+                val mTitle = first.optJSONObject("media")
+                    ?.optJSONObject("metadata")
+                    ?.optString("title")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: lastStatus.mediaTitle
+                lastStatus = lastStatus.copy(
+                    mediaSessionId = msid,
+                    mediaPlayerState = pState,
+                    mediaTitle = mTitle,
+                )
+            } else {
+                lastStatus = lastStatus.copy(mediaSessionId = null, mediaPlayerState = "IDLE")
+            }
             synchronized(statusCondition) {
                 statusCondition.notifyAll()
             }
