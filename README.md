@@ -45,10 +45,12 @@ pytest -v
 - `tests/test_nest_hub_os.py` — Automatisierte Tests für alle Module
 - `android/` — Native Android-App (Kotlin, Cast V2 TLS / DashCast, mDNS/NSD, DashHub-HTTP-Server, GitHub-Updater & Live-`debug.log`)
 
-## Android-App (APK — `v1.9.0`)
+## Android-App (APK — `v1.9.1`)
 
-Unter `android/` befindet sich die native Android-Implementierung (`de.mikebrot.nesthubos`, **`v1.9.0`**, Android 8.0+ / API 26–35) — überarbeitet auf vollständig reale, geprüfte Laufzeitfunktionen ohne Platzhalter:
+Unter `android/` befindet sich die native Android-Implementierung (`de.mikebrot.nesthubos`, **`v1.9.1`**, Android 8.0+ / API 26–35) — überarbeitet auf vollständig reale, geprüfte Laufzeitfunktionen ohne Platzhalter:
 
+- **In-App-Updater mit Release-Body- & `raw/main/releases/`-Fallback (`v1.9.1`):**
+  - `GitHubUpdater` erkennt `.apk`- und `.apk.sha256`-Links automatisch auch direkt aus dem GitHub-Release-Text oder dem `raw/main/releases/`-Ordner, wenn ein Release keine separaten Upload-Assets enthält — inkl. SemVer-Vergleich, HTTP-Statusprüfung, SHA-256-Verifikation und `canRequestPackageInstalls()`-Prüfung
 - **Verifizierter Snapshot-Restore & echter SAF-Export (`v1.9.0`):**
   - `NestHubBackupManager.restoreFromZipSnapshot` prüft vor dem Schreiben Dateigröße, JSON-Syntax und SHA-256-Prüfsummen aus `manifest.json` (inkl. `media_state.json`) und lädt anschließend über `reloadAllManagersAfterRestore()` **alle** Manager (Layout, Presets, Skripte, Zeitpläne, Smart-Home, KI, Dual-Launcher, Media) live neu
   - Backups werden bei gewähltem Android-SAF-Ordner über `DocumentsContract.createDocument` direkt in den ausgewählten Zielordner exportiert
@@ -60,16 +62,15 @@ Unter `android/` befindet sich die native Android-Implementierung (`de.mikebrot.
   - `/local-media/<token>` streamt lokale Video-/Audiodateien chunked mit `206 Partial Content` & `Accept-Ranges: bytes` (kein RAM-Überlauf, volles Video-Seeking)
   - Der Nest-Hub-App-Drawer lädt real `/api/apps` inkl. Live-Filter; `showSoftwareNavBar` steuert die Navigationsleiste live; `animate3dAvatar()` rendert drei eigenständige Stile (`holo_core`, `cyber_orb`, `assistant_face`)
   - Leichtgewichtiges Revisions-Polling über `/health` statt 5 paralleler Voll-Requests, `DELETE` in CORS-Preflight erlaubt
-- **Smart-Home & SHA-256-verifizierter GitHub-Updater (`v1.9.0`):**
+- **Smart-Home Härtung (`v1.9.0`):**
   - Tuya-UDP-Discovery liest mehrere Geräte über Ports `6666`/`6667`, merkt sich erkannte Tuya-DP-Codes (`switch`/`switch_1`/`switch_led`), markiert nicht erreichbare Geräte real als `online = false` und unterstützt Home-Assistant-Bearer-Tokens bei `http_iot`
-  - `GitHubUpdater` vergleicht SemVer-Release-Tags, prüft HTTP-Status & `.sha256`-Prüfsummen der APK sowie die Installations-Berechtigung (`canRequestPackageInstalls`)
 - **Vollständig enthaltene Features aus `v1.0`–`v1.8`:**
   - App-Drawer `📌 Pin` auf den Launcher (`app_shortcut`), automatische Zeitpläne (`ScheduleManager`), Dual-Launcher (`Nest Hub Original` ↔ `Custom OS`), Preset-Editor, Multi-Page-Launcher, Vollbild-Landscape-Vorschau, Web-/Mini-Player, lokale KI (Ollama / OpenAI), Skript-/Makro-Engine & Offline-Handbuch
 
 ### APK direkt herunterladen
 
-- **Signierte Android-APK (`v1.9.0` — Foreground-Service, Range-Streaming, Verifizierter Restore, Cast-Media, Smart-Home & SHA-256-Updater):** [`releases/nest-hub-custom-os-v1.9.0.apk`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.9.0.apk)
-- **Ältere Versionen:** [`v1.8.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.8.0.apk) · [`v1.7.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.7.0.apk) · [`v1.6.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.6.0.apk) · [`v1.4.5`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.4.5.apk) · [`v1.4.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.4.0.apk) · [`v1.2.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.2.0.apk) · [`v1.1.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.1.0.apk) · [`v1.0.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.0.0.apk)
+- **Signierte Android-APK (`v1.9.1` — In-App-Updater-Fallback, Foreground-Service, Range-Streaming, Verifizierter Restore, Cast-Media & Smart-Home):** [`releases/nest-hub-custom-os-v1.9.1.apk`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.9.1.apk)
+- **Ältere Versionen:** [`v1.9.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.9.0.apk) · [`v1.8.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.8.0.apk) · [`v1.7.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.7.0.apk) · [`v1.6.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.6.0.apk) · [`v1.4.5`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.4.5.apk) · [`v1.4.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.4.0.apk) · [`v1.2.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.2.0.apk) · [`v1.1.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.1.0.apk) · [`v1.0.0`](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.0.0.apk)
 
 ### APK selbst bauen
 

@@ -64,6 +64,15 @@ class GitHubUpdater(
                         }
                     }
                 }
+                val relBody = relJson.optString("body", "")
+                if (apkUrl == null) {
+                    apkUrl = extractUrlFromReleaseBody(relBody, ".apk")
+                        ?: buildRawReleaseUrl(repoOwner, repoName, branch, releaseTag, ".apk")
+                }
+                if (sha256Url == null) {
+                    sha256Url = extractUrlFromReleaseBody(relBody, ".apk.sha256")
+                        ?: buildRawReleaseUrl(repoOwner, repoName, branch, releaseTag, ".apk.sha256")
+                }
             } catch (_: Exception) {
                 // No GitHub Release published yet; main commit check still succeeded.
             }
@@ -256,6 +265,25 @@ class GitHubUpdater(
         fun parseSha256Hex(raw: String): String? {
             val token = raw.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
             return if (Regex("^[0-9a-fA-F]{64}$").matches(token)) token.lowercase() else null
+        }
+
+        fun extractUrlFromReleaseBody(body: String, suffix: String): String? {
+            if (body.isBlank()) return null
+            val escapedSuffix = Regex.escape(suffix)
+            val pattern = Regex("""https://[^\s)\]"'<>]+$escapedSuffix(?=[)\]"'<>\s]|$)""", RegexOption.IGNORE_CASE)
+            return pattern.find(body)?.value
+        }
+
+        fun buildRawReleaseUrl(
+            repoOwner: String,
+            repoName: String,
+            branch: String,
+            releaseTag: String,
+            suffix: String,
+        ): String? {
+            val cleanTag = releaseTag.trim()
+            if (cleanTag.isEmpty()) return null
+            return "https://github.com/$repoOwner/$repoName/raw/$branch/releases/$repoName-$cleanTag$suffix"
         }
     }
 }

@@ -319,7 +319,7 @@ class DashHubHttpServer(
             val launcherSt = dualLauncherManager?.getState()
             val payload = JSONObject()
                 .put("status", "ok")
-                .put("version", "1.9.0")
+                .put("version", "1.9.1")
                 .put("timestamp", System.currentTimeMillis() / 1000.0)
                 .put("layoutRevision", layoutStore?.getLayout()?.revision ?: 1L)
                 .put("mediaRevision", mediaController?.getState()?.revision ?: 1L)

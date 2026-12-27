@@ -1378,9 +1378,9 @@ class NestHubCoreTest {
             assertEquals(204, optConn.responseCode)
             assertTrue(optConn.getHeaderField("Access-Control-Allow-Methods").orEmpty().contains("DELETE"))
 
-            // /health exposes v1.9.0 and all revisions + showSoftwareNavBar
+            // /health exposes v1.9.1 and all revisions + showSoftwareNavBar
             val health = JSONObject(URL("$base/health").readText())
-            assertEquals("1.9.0", health.getString("version"))
+            assertEquals("1.9.1", health.getString("version"))
             assertEquals(false, health.getBoolean("showSoftwareNavBar"))
             assertTrue(health.getLong("iotRevision") >= 1L)
             assertEquals("PLAYING", health.getString("castMediaState"))
@@ -1393,15 +1393,33 @@ class NestHubCoreTest {
             assertTrue(html.contains("style === 'assistant_face'"))
             assertTrue(html.contains("Dual-Launcher v1.9"))
 
-            // 5) GitHubUpdater SemVer & SHA-256 helpers
-            assertTrue(GitHubUpdater.compareSemVer("v1.9.0", "1.8.0") > 0)
-            assertEquals(0, GitHubUpdater.compareSemVer("v1.9.0", "1.9.0"))
-            assertTrue(GitHubUpdater.compareSemVer("v1.8.0", "1.9.0") < 0)
+            // 5) GitHubUpdater SemVer, SHA-256, release-body URL extraction & raw/main/releases fallback
+            assertTrue(GitHubUpdater.compareSemVer("v1.9.1", "1.9.0") > 0)
+            assertEquals(0, GitHubUpdater.compareSemVer("v1.9.1", "1.9.1"))
+            assertTrue(GitHubUpdater.compareSemVer("v1.8.0", "1.9.1") < 0)
             assertEquals(
                 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
                 GitHubUpdater.parseSha256Hex("0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef  app.apk\n"),
             )
             assertNull(GitHubUpdater.parseSha256Hex("not-a-hash"))
+
+            val sampleBody = """
+                - **APK:** [apk](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.9.1.apk)
+                - **SHA-256:** [sha](https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.9.1.apk.sha256)
+            """.trimIndent()
+            assertEquals(
+                "https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.9.1.apk",
+                GitHubUpdater.extractUrlFromReleaseBody(sampleBody, ".apk"),
+            )
+            assertEquals(
+                "https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.9.1.apk.sha256",
+                GitHubUpdater.extractUrlFromReleaseBody(sampleBody, ".apk.sha256"),
+            )
+            assertEquals(
+                "https://github.com/MikeBrot/nest-hub-custom-os/raw/main/releases/nest-hub-custom-os-v1.9.1.apk",
+                GitHubUpdater.buildRawReleaseUrl("MikeBrot", "nest-hub-custom-os", "main", "v1.9.1", ".apk"),
+            )
+            assertNull(GitHubUpdater.buildRawReleaseUrl("MikeBrot", "nest-hub-custom-os", "main", "", ".apk"))
         } finally {
             dashServer.stop()
             schedMgr.stop()
